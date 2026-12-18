@@ -121,12 +121,6 @@ jobs:
           restore-keys: |
             kout-
 
-      - name: Save build cache on failure
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: k419/out
-          key: kout-${{ github.run_id }}
       - name: Configure
         run: |
           cd k419
@@ -163,7 +157,7 @@ jobs:
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
           {
-            echo "## 闁挎瑨顕ゅ〒鍛礋閿涘牆澧?60 閺夆槄绱?
+            # 闁挎瑨顕ゅ〒鍛礋閿涘牆澧?60 閺夆槄绱?
             echo '```'
             grep -nE "error:|Error [12]|闁挎瑨顕閼锋潙鎳￠柨娆掝嚖|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -60 || echo NO_MATCH
             echo '```'
@@ -177,6 +171,8 @@ jobs:
           mkdir -p art
           cp k419/out/arch/arm64/boot/Image* art/ 2>/dev/null || true
           cp k419/out/arch/arm64/boot/dts/vendor/qcom/*.dtb art/ 2>/dev/null || true
+          cp k419/out/.config art/config.txt 2>/dev/null || true
+          cp k419/out/System.map art/System.map 2>/dev/null || true
           cp k419/build.log art/ 2>/dev/null || true
           ls -la art/
           if ! ls art/Image* >/dev/null 2>&1; then echo "IMAGE_MISSING: 閸愬懏鐗?Image 閺堫亞鏁撻幋鎰剁礉閺嬪嫬缂撴径杈Е"; exit 1; fi
