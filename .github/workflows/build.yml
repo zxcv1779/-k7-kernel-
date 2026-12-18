@@ -70,6 +70,8 @@ jobs:
           sed -i -E 's/^[[:space:]]*static const int flow_size[[:space:]]*=[[:space:]]*16[[:space:]]*;/#define flow_size 16/' drivers/soc/oplus/system/theia/oppo_BScheck.c
           sed -i -E 's/^[[:space:]]*static const int stage_brief_size[[:space:]]*=[[:space:]]*64[[:space:]]*;/#define stage_brief_size 64/' drivers/soc/oplus/system/theia/oppo_BScheck.c
           sed -i -E 's/^[[:space:]]*static const int stage_total_size[[:space:]]*=.*;/#define stage_total_size (stage_brief_size*flow_size)/' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          # ufshcd.c 无条件调用 ufsf_hpb_resume/tw_resume，但 ufsfeature.o 只在 CONFIG_UFSFEATURE=y 时编，直接强制编
+          sed -i 's|^obj-\$(CONFIG_UFSFEATURE).*ufsfeature\.o|obj-y += ufsfeature.o|' drivers/scsi/oufs/Makefile
           echo "--- verify ---"
           grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
           grep -n general-regs arch/arm64/Makefile
@@ -78,6 +80,7 @@ jobs:
           grep -n 'oplus_is_dma_buf_file' include/soc/oplus/lowmem_dbg.h
           grep -n 'ion_page_pool_alloc_pages' drivers/staging/android/ion/ion.h
           grep -n 'define stage_brief_size\|define flow_size\|define stage_total_size' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          grep -n 'ufsfeature.o' drivers/scsi/oufs/Makefile
 
       - name: Restore build cache
         uses: actions/cache@v4
@@ -109,9 +112,12 @@ jobs:
           df -h / /tmp
           make -k O=out ARCH=arm64 -j2 CONFIG_SHELL=/bin/bash \
             OPLUS_FEATURE_PXLW_IRIS5=yes \
+            OPLUS_FEATURE_UFS_SHOW_LATENCY=yes \
+            OPLUS_FEATURE_UFSPLUS=yes \
+            OPLUS_FEATURE_WIFI_ROUTERBOOST=yes \
             CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
-            DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types" \
+            DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
             Image dtbs 2>&1 | tee /tmp/build.log || true
           sudo dmesg 2>/dev/null | grep -iE "killed process|out of memory" | tail -5 || true
           ls -la out/arch/arm64/boot/ 2>/dev/null || true
