@@ -74,6 +74,10 @@ jobs:
           sed -i 's|^obj-\$(CONFIG_UFSFEATURE).*ufsfeature\.o|obj-y += ufsfeature.o|' drivers/scsi/oufs/Makefile
           # selinux_state 被 OPPO 丢进 .bss.rtic 特殊段，链接时超出 ±4GB 寻址范围，去掉段属性
           sed -i 's|^#define __rticdata.*|#define __rticdata|' include/linux/init.h
+          # gsi.c 的 gsi_write_channel_scratch：genksyms 唯独没给它生成 crc，__crc_ 成了未定义 weak，
+          # .long 绝对 32 位重定位在 PIE 内核里被 ld 拒绝（ABS32 + 3 条 dangerous relocation）。
+          # 该符号的调用方 ipa_client/ipa_mhi/ipa_uc_wdi/ipa_wigig_i 全部内置在 vmlinux 内，删除 export 无副作用。
+          sed -i 's|^EXPORT_SYMBOL(gsi_write_channel_scratch);|/* KSU: export dropped, genksyms crc missing */|' drivers/platform/msm/gsi/gsi.c
           echo "--- verify ---"
           grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
           grep -n general-regs arch/arm64/Makefile
@@ -84,6 +88,8 @@ jobs:
           grep -n 'define stage_brief_size\|define flow_size\|define stage_total_size' drivers/soc/oplus/system/theia/oppo_BScheck.c
           grep -n 'ufsfeature.o' drivers/scsi/oufs/Makefile
           grep -n '__rticdata' include/linux/init.h
+          echo "--- verify v3 ---"
+          grep -c 'gsi_write_channel_scratch);' drivers/platform/msm/gsi/gsi.c || echo GSI_EXPORT_DROPPED
 
       - name: Restore build cache
         uses: actions/cache@v4
@@ -120,6 +126,7 @@ jobs:
             OPLUS_FEATURE_WIFI_ROUTERBOOST=yes \
             OPLUS_FEATURE_PADL_STATISTICS=yes \
             OPLUS_FEATURE_MEMLEAK_DETECT=yes \
+            OPLUS_FEATURE_PROCESS_RECLAIM=yes \
             CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
@@ -127,14 +134,14 @@ jobs:
           sudo dmesg 2>/dev/null | grep -iE "killed process|out of memory" | tail -5 || true
           ls -la out/arch/arm64/boot/ 2>/dev/null || true
           echo "========== ERRORS =========="
-          grep -nE "error:|Error [12]|错误|致命错误" /tmp/build.log | head -40 || true
+          grep -nE "error:|Error [12]|错误|致命错误|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
           {
             echo "## 错误清单（前 60 条）"
             echo '```'
-            grep -nE "error:|Error [12]|错误|致命错误" /tmp/build.log | head -60 || echo NO_MATCH
+            grep -nE "error:|Error [12]|错误|致命错误|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -60 || echo NO_MATCH
             echo '```'
             echo "## 日志尾部"
             echo '```'
