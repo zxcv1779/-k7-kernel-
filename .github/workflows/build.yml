@@ -19,8 +19,11 @@ jobs:
       - name: Clone OPPO kernel (reno5-r-c)
         run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
 
-      - name: Clone SukiSU main
-        run: git clone --depth 1 -b main https://github.com/SukiSU-Ultra/SukiSU-Ultra.git k419/KernelSU
+      - name: Clone KernelSU v0.9.5
+        run: |
+          git clone --depth 1 -b v0.9.5 https://github.com/tiann/KernelSU.git k419/KernelSU
+          rm -rf k419/KernelSU/.git
+
 
       - name: Apply K7 patch
         run: |
@@ -29,28 +32,24 @@ jobs:
           git apply --stat /tmp/k7.patch
           git apply /tmp/k7.patch
 
-      - name: Integrate SukiSU into tree
+      - name: Integrate KernelSU into tree
         run: |
           cd k419
           ln -sfn ../KernelSU/kernel drivers/kernelsu
-          ls -la drivers/kernelsu/Kconfig || (echo 'KSU_KCONFIG_MISSING' && exit 1)
+          ls drivers/kernelsu/Kconfig drivers/kernelsu/Makefile || (echo KSU_SRC_MISSING && exit 1)
 
       - name: Apply 4.19 compatibility fixes
         run: |
           cd k419
-          for m in techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
-            if [ -f "$m" ] && ! grep -q display/iris "$m"; then echo "ccflags-y += -I\$(srctree)/techpack/display/iris" >> "$m"; fi
+          IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
+          for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
+            if [ -f "$m" ] && ! grep -q display/iris "$m"; then printf '%s\n' "$IRIS" >> "$m"; echo "patched $m"; fi
           done
-          sed -i "s|^KBUILD_CFLAGS\t+= -mgeneral-regs-only|# disabled: gcc float|" arch/arm64/Makefile
-          sed -i "s|^kernelsu-objs += infra/file_wrapper.o|# file_wrapper needs 5.x fops|" drivers/kernelsu/Kbuild
-          sed -i "s|ksu_file_wrapper_init();|/* disabled */|g" drivers/kernelsu/core/init.c
-          sed -i "s|return ksu_install_file_wrapper(cmd.fd);|return -ENOSYS;|" drivers/kernelsu/supercall/dispatch.c
-          sed -i "s|#include <linux/pgtable.h>|#include <asm/pgtable.h>|" drivers/kernelsu/feature/sucompat.c
+          sed -i 's/^KBUILD_CFLAGS\t+= -mgeneral-regs-only/#KBUILD_CFLAGS += -mgeneral-regs-only/' arch/arm64/Makefile
           echo "--- verify ---"
-          grep -n general-regs arch/arm64/Makefile || echo GR_OK
-          grep -n file_wrapper drivers/kernelsu/Kbuild || echo FW_OK
-          grep -n pgtable drivers/kernelsu/feature/sucompat.c
-          grep -c display/iris techpack/display/msm/Makefile || true
+          grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
+          grep -n general-regs arch/arm64/Makefile
+
       - name: Restore build cache
         uses: actions/cache@v4
         with:
@@ -74,14 +73,16 @@ jobs:
       - name: Build kernel
         run: |
           cd k419
+          export LC_ALL=C LANG=C
           sed -i 's/-Werror=/-Wno-error=/g' Makefile scripts/Makefile.build scripts/Makefile.lib 2>/dev/null || true
           set -o pipefail
           make -k O=out ARCH=arm64 -j$(nproc) CONFIG_SHELL=/bin/bash \
+            OPLUS_FEATURE_PXLW_IRIS5=yes \
             CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types" 2>&1 | tee /tmp/build.log || true
           echo "========== ERRORS =========="
-          grep -nE "error:|: Error [12]" /tmp/build.log | head -40 || echo NO_ERRORS_FOUND
+          grep -nE "error:|Error [12]|错误|致命错误" /tmp/build.log | head -40 || echo NO_ERRORS_FOUND
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
