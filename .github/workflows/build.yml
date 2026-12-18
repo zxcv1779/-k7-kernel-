@@ -74,10 +74,30 @@ jobs:
           sed -i 's|^obj-\$(CONFIG_UFSFEATURE).*ufsfeature\.o|obj-y += ufsfeature.o|' drivers/scsi/oufs/Makefile
           # selinux_state 被 OPPO 丢进 .bss.rtic 特殊段，链接时超出 ±4GB 寻址范围，去掉段属性
           sed -i 's|^#define __rticdata.*|#define __rticdata|' include/linux/init.h
-          # gsi.c 的 gsi_write_channel_scratch：genksyms 唯独没给它生成 crc，__crc_ 成了未定义 weak，
+          # gsi.c 里 genksyms 有若干个符号没生成 crc，__crc_ 就成了未定义 weak，
           # .long 绝对 32 位重定位在 PIE 内核里被 ld 拒绝（ABS32 + 3 条 dangerous relocation）。
-          # 该符号的调用方 ipa_client/ipa_mhi/ipa_uc_wdi/ipa_wigig_i 全部内置在 vmlinux 内，删除 export 无副作用。
-          sed -i 's|^EXPORT_SYMBOL(gsi_write_channel_scratch);|/* KSU: export dropped, genksyms crc missing */|' drivers/platform/msm/gsi/gsi.c
+          # 删一个只会暴露下一个（write_channel_scratch -> read_channel_scratch），所以整个文件全删 export。
+          # 设备 /vendor/lib/modules 共 45 个 .ko，经核对没有任何 ipa/gsi/wigig/mhi 模块，
+          # 调用方 ipa_client/ipa_mhi/ipa_uc_wdi/ipa_wigig_i 全部内置在 vmlinux，同内核调用不依赖 export。
+          sed -i -E 's|^EXPORT_SYMBOL(_GPL)?\([A-Za-z0-9_]+\);|/* KSU: export dropped, genksyms crc missing */|' drivers/platform/msm/gsi/gsi.c
+          echo -n "gsi.c remaining EXPORT_SYMBOL: "
+          grep -c '^EXPORT_SYMBOL' drivers/platform/msm/gsi/gsi.c || echo 0
+          # ===== vermagic 对齐：设备原厂内核 = 4.19.157-perf+ =====
+          # 不一致会让 /vendor/lib/modules 下每个 .ko 报
+          # "version magic '...' should be '...'" 而拒载，结果卡第一屏
+          sed -i 's/^SUBLEVEL = 113$/SUBLEVEL = 157/' Makefile
+          grep -n '^SUBLEVEL' Makefile
+          sed -i 's|^CONFIG_LOCALVERSION="-perf"$|CONFIG_LOCALVERSION="-perf+"|' arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -n 'CONFIG_LOCALVERSION' arch/arm64/configs/vendor/lito-perf_defconfig
+          # setlocalversion 负责把 CONFIG_LOCALVERSION 拼进 kernel.release，绝不能清空它；
+          # 删掉 .git 让 scm_version 返回空，就不会再自动追加 "+"（否则会变成 -perf++）
+          rm -rf .git
+          # ===== 模块签名：原厂 .ko 由 OPPO 私钥签名，我们复现不出对应公钥 =====
+          # 保留 MODULE_SIG_FORCE=y 会让全部 vendor .ko 验签失败被拒载，必须关闭
+          sed -i 's/^CONFIG_MODULE_SIG=y$/# CONFIG_MODULE_SIG is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
+          sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
+          sed -i 's/^CONFIG_MODULE_SIG_SHA512=y$/# CONFIG_MODULE_SIG_SHA512 is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -n 'MODULE_SIG' arch/arm64/configs/vendor/lito-perf_defconfig
           echo "--- verify ---"
           grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
           grep -n general-regs arch/arm64/Makefile
@@ -133,6 +153,8 @@ jobs:
             Image dtbs 2>&1 | tee /tmp/build.log || true
           sudo dmesg 2>/dev/null | grep -iE "killed process|out of memory" | tail -5 || true
           ls -la out/arch/arm64/boot/ 2>/dev/null || true
+          echo "========== KERNEL RELEASE =========="
+          cat out/include/config/kernel.release 2>/dev/null || echo NO_RELEASE_FILE
           echo "========== ERRORS =========="
           grep -nE "error:|Error [12]|错误|致命错误|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -40 || true
           echo "========== TAIL =========="
