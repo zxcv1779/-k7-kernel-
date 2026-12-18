@@ -1,4 +1,4 @@
-name: Build K7 KSU Kernel
+name: Build K7 SukiSU Kernel
 
 on:
   workflow_dispatch:
@@ -19,10 +19,10 @@ jobs:
       - name: Clone OPPO kernel (reno5-r-c)
         run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
 
-      - name: Clone KernelSU v0.9.5
+      - name: Clone SukiSU-Nova builtin-new (2026-11-16)
         run: |
-          git clone --depth 1 -b v0.9.5 https://github.com/tiann/KernelSU.git k419/KernelSU
-          rm -rf k419/KernelSU/.git
+          git clone --depth 1 -b builtin-new https://github.com/SukiSU-Nova/SukiSU-Nova.git k419/SukiSU
+          rm -rf k419/SukiSU/.git
 
 
       - name: Apply K7 patch
@@ -35,7 +35,7 @@ jobs:
       - name: Integrate KernelSU into tree
         run: |
           cd k419
-          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          ln -sfn ../SukiSU/kernel drivers/kernelsu
           ls drivers/kernelsu/Kconfig drivers/kernelsu/Makefile || (echo KSU_SRC_MISSING && exit 1)
 
       - name: Apply 4.19 compatibility fixes
@@ -46,7 +46,7 @@ jobs:
             if [ -f "$m" ] && ! grep -q display/iris "$m"; then printf '%s\n' "$IRIS" >> "$m"; echo "patched $m"; fi
           done
           sed -i 's/^KBUILD_CFLAGS\t+= -mgeneral-regs-only/#KBUILD_CFLAGS += -mgeneral-regs-only/' arch/arm64/Makefile
-          # OPPO 源码里写死的 ../../../../kernel/msm-4.19/ 相对路径，改成真实相对路径
+          # OPPO 婧愮爜閲屽啓姝荤殑 ../../../../kernel/msm-4.19/ 鐩稿璺緞锛屾敼鎴愮湡瀹炵浉瀵硅矾寰?
           sed -i 's|\.\./\.\./\.\./\.\./kernel/msm-4\.19/drivers/power/supply/qcom/|../../supply/qcom/|g' \
             drivers/power/oplus/charger_ic/oplus_battery_msm7250_R.h \
             drivers/power/oplus/charger_ic/oplus_battery_msm7250_R.c \
@@ -55,7 +55,7 @@ jobs:
             drivers/power/oplus/charger_ic/oplus_battery_msm8250.h \
             drivers/power/oplus/charger_ic/oplus_battery_msm8250.c
           sed -i 's|<\.\./\.\./\.\./\.\./kernel/msm-4\.19/mm/|<../../../../../mm/|g' drivers/soc/oplus/system/slabtrace/slabtrace.h
-          # gcc 严于 clang：头文件里 "inline 声明 + 定义在别的 .c" 会被判 always_inline 失败，统一降级为 extern
+          # gcc 涓ヤ簬 clang锛氬ご鏂囦欢閲?"inline 澹版槑 + 瀹氫箟鍦ㄥ埆鐨?.c" 浼氳鍒?always_inline 澶辫触锛岀粺涓€闄嶇骇涓?extern
           for f in include/soc/oplus/lowmem_dbg.h \
                    drivers/soc/oplus/lowmem_dbg/lowmem_dbg.h \
                    drivers/staging/android/ion/ion.h \
@@ -66,34 +66,34 @@ jobs:
           sed -i 's/^inline int oplus_is_dma_buf_file/int oplus_is_dma_buf_file/' drivers/dma-buf/dma-buf.c
           sed -i 's/^inline struct page \*ion_page_pool_alloc_pages/struct page *ion_page_pool_alloc_pages/' drivers/staging/android/ion/ion_page_pool.c
           sed -i -E 's/^inline (int|void) (set_uxwork|unset_uxwork|set_ux_worker_task|reset_ux_worker_task)/\1 \2/' kernel/uifirst/uifirst_sched_workqueue.c
-          # oppo_BScheck.c: const int 当数组维度等于 VLA，gcc 不允许初始化，改成宏
+          # oppo_BScheck.c: const int 褰撴暟缁勭淮搴︾瓑浜?VLA锛実cc 涓嶅厑璁稿垵濮嬪寲锛屾敼鎴愬畯
           sed -i -E 's/^[[:space:]]*static const int flow_size[[:space:]]*=[[:space:]]*16[[:space:]]*;/#define flow_size 16/' drivers/soc/oplus/system/theia/oppo_BScheck.c
           sed -i -E 's/^[[:space:]]*static const int stage_brief_size[[:space:]]*=[[:space:]]*64[[:space:]]*;/#define stage_brief_size 64/' drivers/soc/oplus/system/theia/oppo_BScheck.c
           sed -i -E 's/^[[:space:]]*static const int stage_total_size[[:space:]]*=.*;/#define stage_total_size (stage_brief_size*flow_size)/' drivers/soc/oplus/system/theia/oppo_BScheck.c
-          # ufshcd.c 无条件调用 ufsf_hpb_resume/tw_resume，但 ufsfeature.o 只在 CONFIG_UFSFEATURE=y 时编，直接强制编
+          # ufshcd.c 鏃犳潯浠惰皟鐢?ufsf_hpb_resume/tw_resume锛屼絾 ufsfeature.o 鍙湪 CONFIG_UFSFEATURE=y 鏃剁紪锛岀洿鎺ュ己鍒剁紪
           sed -i 's|^obj-\$(CONFIG_UFSFEATURE).*ufsfeature\.o|obj-y += ufsfeature.o|' drivers/scsi/oufs/Makefile
-          # selinux_state 被 OPPO 丢进 .bss.rtic 特殊段，链接时超出 ±4GB 寻址范围，去掉段属性
+          # selinux_state 琚?OPPO 涓㈣繘 .bss.rtic 鐗规畩娈碉紝閾炬帴鏃惰秴鍑?卤4GB 瀵诲潃鑼冨洿锛屽幓鎺夋灞炴€?
           sed -i 's|^#define __rticdata.*|#define __rticdata|' include/linux/init.h
-          # gsi.c 里 genksyms 有若干个符号没生成 crc，__crc_ 就成了未定义 weak，
-          # .long 绝对 32 位重定位在 PIE 内核里被 ld 拒绝（ABS32 + 3 条 dangerous relocation）。
-          # 删一个只会暴露下一个（write_channel_scratch -> read_channel_scratch），所以整个文件全删 export。
-          # 设备 /vendor/lib/modules 共 45 个 .ko，经核对没有任何 ipa/gsi/wigig/mhi 模块，
-          # 调用方 ipa_client/ipa_mhi/ipa_uc_wdi/ipa_wigig_i 全部内置在 vmlinux，同内核调用不依赖 export。
+          # gsi.c 閲?genksyms 鏈夎嫢骞蹭釜绗﹀彿娌＄敓鎴?crc锛宊_crc_ 灏辨垚浜嗘湭瀹氫箟 weak锛?
+          # .long 缁濆 32 浣嶉噸瀹氫綅鍦?PIE 鍐呮牳閲岃 ld 鎷掔粷锛圓BS32 + 3 鏉?dangerous relocation锛夈€?
+          # 鍒犱竴涓彧浼氭毚闇蹭笅涓€涓紙write_channel_scratch -> read_channel_scratch锛夛紝鎵€浠ユ暣涓枃浠跺叏鍒?export銆?
+          # 璁惧 /vendor/lib/modules 鍏?45 涓?.ko锛岀粡鏍稿娌℃湁浠讳綍 ipa/gsi/wigig/mhi 妯″潡锛?
+          # 璋冪敤鏂?ipa_client/ipa_mhi/ipa_uc_wdi/ipa_wigig_i 鍏ㄩ儴鍐呯疆鍦?vmlinux锛屽悓鍐呮牳璋冪敤涓嶄緷璧?export銆?
           sed -i -E 's|^EXPORT_SYMBOL(_GPL)?\([A-Za-z0-9_]+\);|/* KSU: export dropped, genksyms crc missing */|' drivers/platform/msm/gsi/gsi.c
           echo -n "gsi.c remaining EXPORT_SYMBOL: "
           grep -c '^EXPORT_SYMBOL' drivers/platform/msm/gsi/gsi.c || echo 0
-          # ===== vermagic 对齐：设备原厂内核 = 4.19.157-perf+ =====
-          # 不一致会让 /vendor/lib/modules 下每个 .ko 报
-          # "version magic '...' should be '...'" 而拒载，结果卡第一屏
+          # ===== vermagic 瀵归綈锛氳澶囧師鍘傚唴鏍?= 4.19.157-perf+ =====
+          # 涓嶄竴鑷翠細璁?/vendor/lib/modules 涓嬫瘡涓?.ko 鎶?
+          # "version magic '...' should be '...'" 鑰屾嫆杞斤紝缁撴灉鍗＄涓€灞?
           sed -i 's/^SUBLEVEL = 113$/SUBLEVEL = 157/' Makefile
           grep -n '^SUBLEVEL' Makefile
           sed -i 's|^CONFIG_LOCALVERSION="-perf"$|CONFIG_LOCALVERSION="-perf+"|' arch/arm64/configs/vendor/lito-perf_defconfig
           grep -n 'CONFIG_LOCALVERSION' arch/arm64/configs/vendor/lito-perf_defconfig
-          # setlocalversion 负责把 CONFIG_LOCALVERSION 拼进 kernel.release，绝不能清空它；
-          # 删掉 .git 让 scm_version 返回空，就不会再自动追加 "+"（否则会变成 -perf++）
+          # setlocalversion 璐熻矗鎶?CONFIG_LOCALVERSION 鎷艰繘 kernel.release锛岀粷涓嶈兘娓呯┖瀹冿紱
+          # 鍒犳帀 .git 璁?scm_version 杩斿洖绌猴紝灏变笉浼氬啀鑷姩杩藉姞 "+"锛堝惁鍒欎細鍙樻垚 -perf++锛?
           rm -rf .git
-          # ===== 模块签名：原厂 .ko 由 OPPO 私钥签名，我们复现不出对应公钥 =====
-          # 保留 MODULE_SIG_FORCE=y 会让全部 vendor .ko 验签失败被拒载，必须关闭
+          # ===== 妯″潡绛惧悕锛氬師鍘?.ko 鐢?OPPO 绉侀挜绛惧悕锛屾垜浠鐜颁笉鍑哄搴斿叕閽?=====
+          # 淇濈暀 MODULE_SIG_FORCE=y 浼氳鍏ㄩ儴 vendor .ko 楠岀澶辫触琚嫆杞斤紝蹇呴』鍏抽棴
           sed -i 's/^CONFIG_MODULE_SIG=y$/# CONFIG_MODULE_SIG is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
           sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
           sed -i 's/^CONFIG_MODULE_SIG_SHA512=y$/# CONFIG_MODULE_SIG_SHA512 is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
@@ -156,16 +156,16 @@ jobs:
           echo "========== KERNEL RELEASE =========="
           cat out/include/config/kernel.release 2>/dev/null || echo NO_RELEASE_FILE
           echo "========== ERRORS =========="
-          grep -nE "error:|Error [12]|错误|致命错误|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -40 || true
+          grep -nE "error:|Error [12]|閿欒|鑷村懡閿欒|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
           {
-            echo "## 错误清单（前 60 条）"
+            echo "## 閿欒娓呭崟锛堝墠 60 鏉★級"
             echo '```'
-            grep -nE "error:|Error [12]|错误|致命错误|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -60 || echo NO_MATCH
+            grep -nE "error:|Error [12]|閿欒|鑷村懡閿欒|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -60 || echo NO_MATCH
             echo '```'
-            echo "## 日志尾部"
+            echo "## 鏃ュ織灏鹃儴"
             echo '```'
             tail -30 /tmp/build.log
             echo '```'
@@ -178,7 +178,7 @@ jobs:
           cp k419/out/vmlinux art/ 2>/dev/null || true
           cp k419/build.log art/ 2>/dev/null || true
           ls -la art/
-          if ! ls art/Image* >/dev/null 2>&1; then echo "IMAGE_MISSING: 内核 Image 未生成，构建失败"; exit 1; fi
+          if ! ls art/Image* >/dev/null 2>&1; then echo "IMAGE_MISSING: 鍐呮牳 Image 鏈敓鎴愶紝鏋勫缓澶辫触"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
         if: always()
