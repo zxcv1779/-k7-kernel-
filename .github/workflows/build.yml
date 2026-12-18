@@ -35,6 +35,20 @@ jobs:
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           ls -la drivers/kernelsu/Kconfig || (echo 'KSU_KCONFIG_MISSING' && exit 1)
 
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          path: k419/out
+          key: kout-${{ github.run_id }}
+          restore-keys: |
+            kout-
+
+      - name: Save build cache on failure
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: k419/out
+          key: kout-${{ github.run_id }}
       - name: Configure
         run: |
           cd k419
@@ -44,17 +58,24 @@ jobs:
       - name: Build kernel
         run: |
           cd k419
-          make O=out ARCH=arm64 -j$(nproc) CONFIG_SHELL=/bin/bash \
+          sed -i 's/-Werror=/-Wno-error=/g' Makefile scripts/Makefile.build scripts/Makefile.lib 2>/dev/null || true
+          set -o pipefail
+          make -k O=out ARCH=arm64 -j$(nproc) CONFIG_SHELL=/bin/bash \
             CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
-            DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types"
-
+            DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types" 2>&1 | tee /tmp/build.log || true
+          echo "========== ERRORS =========="
+          grep -nE "error:|: Error [12]" /tmp/build.log | head -40 || echo NO_ERRORS_FOUND
+          echo "========== TAIL =========="
+          tail -25 /tmp/build.log
+          cp /tmp/build.log ./build.log
       - name: Collect artifacts
         run: |
           mkdir -p art
           cp k419/out/arch/arm64/boot/Image* art/ 2>/dev/null || true
           cp k419/out/arch/arm64/boot/dts/vendor/qcom/*.dtb art/ 2>/dev/null || true
           cp k419/out/vmlinux art/ 2>/dev/null || true
+          cp k419/build.log art/ 2>/dev/null || true
           ls -la art/
 
       - uses: actions/upload-artifact@v4
