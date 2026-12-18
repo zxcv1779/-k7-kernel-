@@ -44,6 +44,9 @@ jobs:
           for m in techpack/camera/Makefile; do
             if [ -f "$m" ] && ! grep -q 'filter-out -mgeneral-regs-only' "$m"; then printf 'KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))\n' >> "$m"; echo patched $m; fi
           done
+          # OPPO 把这行注释掉了，clang 能忍，gcc 会往 memcpy/printk 塞 NEON，FPSIMD 未建立前执行即崩
+          sed -i 's|^#KBUILD_CFLAGS += -mgeneral-regs-only$|KBUILD_CFLAGS += -mgeneral-regs-only|' arch/arm64/Makefile
+          grep -n 'mgeneral-regs-only' arch/arm64/Makefile
           IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
           for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
             if [ -f "$m" ] && ! grep -q display/iris "$m"; then printf '%s\n' "$IRIS" >> "$m"; echo "patched $m"; fi
@@ -84,6 +87,10 @@ jobs:
           sed -i -E 's|^EXPORT_SYMBOL(_GPL)?\([A-Za-z0-9_]+\);|/* KSU: export dropped, genksyms crc missing */|' drivers/platform/msm/gsi/gsi.c
           echo -n "gsi.c remaining EXPORT_SYMBOL: "
           grep -c '^EXPORT_SYMBOL' drivers/platform/msm/gsi/gsi.c || echo 0
+          # 原厂 stock config 有 ARM64_ERRATUM_1542419，defconfig 里被显式关掉，补回来
+          sed -i 's|^# CONFIG_ARM64_ERRATUM_1542419 is not set$|CONFIG_ARM64_ERRATUM_1542419=y|' arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -q '^CONFIG_ARM64_ERRATUM_1542419=y$' arch/arm64/configs/vendor/lito-perf_defconfig || echo 'CONFIG_ARM64_ERRATUM_1542419=y' >> arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -n 'ARM64_ERRATUM_1542419' arch/arm64/configs/vendor/lito-perf_defconfig
           # ===== vermagic 鐎靛綊缍堥敍姘愁啎婢跺洤甯崢鍌氬敶閺?= 4.19.157-perf+ =====
           # 娑撳秳绔撮懛缈犵窗鐠?/vendor/lib/modules 娑撳鐦℃稉?.ko 閹?
           # "version magic '...' should be '...'" 閼板本瀚嗘潪鏂ょ礉缂佹挻鐏夐崡锛勵儑娑撯偓鐏?
