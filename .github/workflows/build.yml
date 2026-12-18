@@ -20,7 +20,7 @@ jobs:
         run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
 
       - name: Clone SukiSU main
-        run: git clone --depth 1 -b main https://github.com/SukiSU-Ultra/SukiSU-Ultra.git KernelSU
+        run: git clone --depth 1 -b main https://github.com/SukiSU-Ultra/SukiSU-Ultra.git k419/KernelSU
 
       - name: Apply K7 patch
         run: |
@@ -33,7 +33,7 @@ jobs:
         run: |
           cd k419
           ln -sfn ../KernelSU/kernel drivers/kernelsu
-          ls -la drivers/kernelsu/ | head -5
+          ls -la drivers/kernelsu/Kconfig || (echo 'KSU_KCONFIG_MISSING' && exit 1)
 
       - name: Configure
         run: |
