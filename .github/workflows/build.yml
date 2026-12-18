@@ -132,7 +132,11 @@ jobs:
         run: |
           cd k419
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
+          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP
+          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
           grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS)=' out/.config
+          echo "--- debug locks must all be off ---"
+          grep -E 'DEBUG_SPINLOCK|DEBUG_ALIGN_RODATA|DEBUG_MUTEXES|DEBUG_LOCK_ALLOC|PROVE_LOCKING|LOCKDEP|DEBUG_ATOMIC_SLEEP' out/.config || echo NO_DEBUG_LOCKS
 
       - name: Build kernel
         run: |
