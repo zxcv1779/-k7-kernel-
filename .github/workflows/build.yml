@@ -35,6 +35,22 @@ jobs:
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           ls -la drivers/kernelsu/Kconfig || (echo 'KSU_KCONFIG_MISSING' && exit 1)
 
+      - name: Apply 4.19 compatibility fixes
+        run: |
+          cd k419
+          for m in techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
+            if [ -f "$m" ] && ! grep -q display/iris "$m"; then echo "ccflags-y += -I\$(srctree)/techpack/display/iris" >> "$m"; fi
+          done
+          sed -i "s|^KBUILD_CFLAGS\t+= -mgeneral-regs-only|# disabled: gcc float|" arch/arm64/Makefile
+          sed -i "s|^kernelsu-objs += infra/file_wrapper.o|# file_wrapper needs 5.x fops|" drivers/kernelsu/Kbuild
+          sed -i "s|ksu_file_wrapper_init();|/* disabled */|g" drivers/kernelsu/core/init.c
+          sed -i "s|return ksu_install_file_wrapper(cmd.fd);|return -ENOSYS;|" drivers/kernelsu/supercall/dispatch.c
+          sed -i "s|#include <linux/pgtable.h>|#include <asm/pgtable.h>|" drivers/kernelsu/feature/sucompat.c
+          echo "--- verify ---"
+          grep -n general-regs arch/arm64/Makefile || echo GR_OK
+          grep -n file_wrapper drivers/kernelsu/Kbuild || echo FW_OK
+          grep -n pgtable drivers/kernelsu/feature/sucompat.c
+          grep -c display/iris techpack/display/msm/Makefile || true
       - name: Restore build cache
         uses: actions/cache@v4
         with:
