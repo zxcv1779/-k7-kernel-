@@ -55,10 +55,29 @@ jobs:
             drivers/power/oplus/charger_ic/oplus_battery_msm8250.h \
             drivers/power/oplus/charger_ic/oplus_battery_msm8250.c
           sed -i 's|<\.\./\.\./\.\./\.\./kernel/msm-4\.19/mm/|<../../../../../mm/|g' drivers/soc/oplus/system/slabtrace/slabtrace.h
+          # gcc 严于 clang：头文件里 "inline 声明 + 定义在别的 .c" 会被判 always_inline 失败，统一降级为 extern
+          for f in include/soc/oplus/lowmem_dbg.h \
+                   drivers/soc/oplus/lowmem_dbg/lowmem_dbg.h \
+                   drivers/staging/android/ion/ion.h \
+                   include/linux/uifirst/uifirst_sched_workqueue.h \
+                   kernel/uifirst/uifirst_sched_workqueue.h; do
+            if [ -f "$f" ]; then sed -i -E 's/^[[:space:]]*inline[[:space:]]+([A-Za-z_].*;[[:space:]]*)$/extern \1/' "$f"; fi
+          done
+          sed -i 's/^inline int oplus_is_dma_buf_file/int oplus_is_dma_buf_file/' drivers/dma-buf/dma-buf.c
+          sed -i 's/^inline struct page \*ion_page_pool_alloc_pages/struct page *ion_page_pool_alloc_pages/' drivers/staging/android/ion/ion_page_pool.c
+          sed -i -E 's/^inline (int|void) (set_uxwork|unset_uxwork|set_ux_worker_task|reset_ux_worker_task)/\1 \2/' kernel/uifirst/uifirst_sched_workqueue.c
+          # oppo_BScheck.c: const int 当数组维度等于 VLA，gcc 不允许初始化，改成宏
+          sed -i -E 's/^[[:space:]]*static const int flow_size[[:space:]]*=[[:space:]]*16[[:space:]]*;/#define flow_size 16/' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          sed -i -E 's/^[[:space:]]*static const int stage_brief_size[[:space:]]*=[[:space:]]*64[[:space:]]*;/#define stage_brief_size 64/' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          sed -i -E 's/^[[:space:]]*static const int stage_total_size[[:space:]]*=.*;/#define stage_total_size (stage_brief_size*flow_size)/' drivers/soc/oplus/system/theia/oppo_BScheck.c
           echo "--- verify ---"
           grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
           grep -n general-regs arch/arm64/Makefile
           grep -rn 'kernel/msm-4.19' --include=*.c --include=*.h drivers/power drivers/soc | head -3 || echo HARDCODE_CLEAN
+          echo "--- verify v2 ---"
+          grep -n 'oplus_is_dma_buf_file' include/soc/oplus/lowmem_dbg.h
+          grep -n 'ion_page_pool_alloc_pages' drivers/staging/android/ion/ion.h
+          grep -n 'define stage_brief_size\|define flow_size\|define stage_total_size' drivers/soc/oplus/system/theia/oppo_BScheck.c
 
       - name: Restore build cache
         uses: actions/cache@v4
@@ -122,6 +141,7 @@ jobs:
           if ! ls art/Image* >/dev/null 2>&1; then echo "IMAGE_MISSING: 内核 Image 未生成，构建失败"; exit 1; fi
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: k7-kernel
           path: art/
