@@ -72,6 +72,8 @@ jobs:
           sed -i -E 's/^[[:space:]]*static const int stage_total_size[[:space:]]*=.*;/#define stage_total_size (stage_brief_size*flow_size)/' drivers/soc/oplus/system/theia/oppo_BScheck.c
           # ufshcd.c 无条件调用 ufsf_hpb_resume/tw_resume，但 ufsfeature.o 只在 CONFIG_UFSFEATURE=y 时编，直接强制编
           sed -i 's|^obj-\$(CONFIG_UFSFEATURE).*ufsfeature\.o|obj-y += ufsfeature.o|' drivers/scsi/oufs/Makefile
+          # selinux_state 被 OPPO 丢进 .bss.rtic 特殊段，链接时超出 ±4GB 寻址范围，去掉段属性
+          sed -i 's|^#define __rticdata.*|#define __rticdata|' include/linux/init.h
           echo "--- verify ---"
           grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
           grep -n general-regs arch/arm64/Makefile
@@ -81,6 +83,7 @@ jobs:
           grep -n 'ion_page_pool_alloc_pages' drivers/staging/android/ion/ion.h
           grep -n 'define stage_brief_size\|define flow_size\|define stage_total_size' drivers/soc/oplus/system/theia/oppo_BScheck.c
           grep -n 'ufsfeature.o' drivers/scsi/oufs/Makefile
+          grep -n '__rticdata' include/linux/init.h
 
       - name: Restore build cache
         uses: actions/cache@v4
@@ -115,6 +118,8 @@ jobs:
             OPLUS_FEATURE_UFS_SHOW_LATENCY=yes \
             OPLUS_FEATURE_UFSPLUS=yes \
             OPLUS_FEATURE_WIFI_ROUTERBOOST=yes \
+            OPLUS_FEATURE_PADL_STATISTICS=yes \
+            OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
