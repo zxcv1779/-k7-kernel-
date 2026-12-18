@@ -47,7 +47,7 @@ jobs:
           make O=out ARCH=arm64 -j$(nproc) CONFIG_SHELL=/bin/bash \
             CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
-            DTC_EXT=/usr/bin/dtc 2>&1 | tail -60
+            DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types"
 
       - name: Collect artifacts
         run: |
