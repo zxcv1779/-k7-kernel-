@@ -21,7 +21,7 @@ jobs:
             ksuflag: "-d KSU"
             sukisu: ""
             cfgextra: ""
-            cfgfile: "../k7-stock.config"
+            cfgfile: "k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
           - variant: clang12-stockcfg-sukisu
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
@@ -29,7 +29,7 @@ jobs:
             ksuflag: "-d KSU"
             sukisu: "1"
             cfgextra: "-e KSU"
-            cfgfile: "../k7-stock.config"
+            cfgfile: "k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
           - variant: clang12-stockcfg-sukisu-lld
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
@@ -37,7 +37,7 @@ jobs:
             ksuflag: "-d KSU"
             sukisu: "1"
             cfgextra: "-e KSU"
-            cfgfile: "../k7-stock.config"
+            cfgfile: "k7-stock.config"
             ldtok: "LD=ld.lld-12"
           - variant: clang12-stockcfg-ksu
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
@@ -45,7 +45,7 @@ jobs:
             ksuflag: "-d KSU"
             sukisu: ""
             cfgextra: "-e KSU"
-            cfgfile: "../k7-stock.config"
+            cfgfile: "k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
     steps:
       - name: Install deps
@@ -55,7 +55,11 @@ jobs:
             cpio bc flex bison libelf-dev libssl-dev device-tree-compiler
 
       - name: Clone OPPO kernel (reno5-r-c)
-        run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
+        run: |
+          git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
+          pwd; ls -la
+          cp -v k7-stock.config k419/k7-stock.config
+          wc -l k419/k7-stock.config
 
       - name: Clone KernelSU v3.3.2 (latest release)
         if: matrix.sukisu != '1'
@@ -217,9 +221,18 @@ jobs:
         run: |
           cd k419
           mkdir -p out
-          if [ -n "${{ matrix.cfgfile }}" ]; then
-            cp "${{ matrix.cfgfile }}" out/.config
-            echo "USING_STOCK_DEVICE_CONFIG=${{ matrix.cfgfile }}"
+          CFG="${{ matrix.cfgfile }}"
+          if [ -n "$CFG" ]; then
+            FOUND=""
+            for c in "$CFG" "../$CFG" "$GITHUB_WORKSPACE/$CFG"; do
+              if [ -f "$c" ]; then cp "$c" out/.config; FOUND="$c"; break; fi
+            done
+            if [ -z "$FOUND" ]; then
+              echo "CFG_MISSING: $CFG"
+              pwd; ls -la; ls -la ..
+              exit 1
+            fi
+            echo "USING_STOCK_DEVICE_CONFIG=$FOUND"
           else
             make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
           fi
