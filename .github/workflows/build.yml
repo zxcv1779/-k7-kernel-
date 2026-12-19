@@ -19,28 +19,32 @@ jobs:
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: "-d KSU"
+            sukisu: ""
             cfgextra: ""
             cfgfile: "../k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-stockcfg-sukisu
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: "-d KSU"
+            sukisu: "1"
+            cfgextra: "-e KSU"
+            cfgfile: "../k7-stock.config"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-stockcfg-sukisu-lld
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: "-d KSU"
+            sukisu: "1"
+            cfgextra: "-e KSU"
+            cfgfile: "../k7-stock.config"
+            ldtok: "LD=ld.lld-12"
           - variant: clang12-stockcfg-ksu
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
-            ksuflag: ""
-            cfgextra: ""
-            cfgfile: "../k7-stock.config"
-            ldtok: "LD=aarch64-linux-gnu-ld"
-          - variant: clang12-stockcfg-lld-ksu
-            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
-            triple: aarch64-linux-gnu
-            ksuflag: ""
-            cfgextra: ""
-            cfgfile: "../k7-stock.config"
-            ldtok: "LD=ld.lld-12"
-          - variant: clang12-stockcfg-noreloc-ksu
-            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
-            triple: aarch64-linux-gnu
-            ksuflag: ""
-            cfgextra: "-e EXPERT -d RANDOMIZE_BASE -d RELOCATABLE"
+            ksuflag: "-d KSU"
+            sukisu: ""
+            cfgextra: "-e KSU"
             cfgfile: "../k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
     steps:
@@ -278,21 +282,34 @@ jobs:
           cp k419/out/System.map art/System.map 2>/dev/null || true
           cp k419/build.log art/ 2>/dev/null || true
           ls -la art/
-          if ! ls art/Image* >/dev/null 2>&1; then echo "IMAGE_MISSING: 閸愬懏鐗?Image 閺堫亞鏁撻幋鎰剁礉閺嬪嫬缂撴径杈Е"; exit 1; fi
-
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: k7-${{ matrix.variant }}
           path: art/
 
-      - name: Publish ksu Image to release
-        if: matrix.ksuflag == ''
+      - name: Publish build.log to release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -f art/build.log || exit 0
+          gh release create "log-${{ github.run_number }}-${{ matrix.variant }}" art/build.log \
+            --repo "${{ github.repository }}" \
+            --title "K7 log ${{ matrix.variant }} run ${{ github.run_number }}" \
+            --notes "build.log of ${{ matrix.variant }}" || true
+
+      - name: Publish Image to release
+        if: hashFiles('art/Image') != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd art
-          gh release create "k7-ksu-${{ github.run_number }}-${{ matrix.variant }}" Image \
+          gh release create "k7-img-${{ github.run_number }}-${{ matrix.variant }}" Image \
             --repo "${{ github.repository }}" \
             --title "K7 ${{ matrix.variant }} run ${{ github.run_number }}" \
-            --notes "KernelSU v3.3.2 on OPPO K7 4.19.157 (4.19.157 lito)" || true
+            --notes "${{ matrix.variant }} stock-config build" || true
+
+      - name: Fail when Image is missing
+        run: |
+          test -f art/Image || (echo "IMAGE_MISSING: no Image produced"; exit 1)
