@@ -23,6 +23,11 @@ jobs:
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: ""
+          - variant: clang12-sukisu
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: ""
+            sukisu: "1"
     steps:
       - name: Install deps
         run: |
@@ -34,6 +39,7 @@ jobs:
         run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
 
       - name: Clone KernelSU v3.3.2 (latest release)
+        if: matrix.sukisu != '1'
         run: |
           git clone --depth 1 -b v3.3.2 https://github.com/tiann/KernelSU.git k419/KernelSU
           rm -rf k419/KernelSU/.git
@@ -43,6 +49,7 @@ jobs:
 
 
       - name: Clone KernelSU v0.9.5 (4.19 SELinux reference)
+        if: matrix.sukisu != '1'
         run: |
           git clone --depth 1 -b v0.9.5 https://github.com/tiann/KernelSU.git k419/KernelSU095
           rm -rf k419/KernelSU095/.git
@@ -55,13 +62,27 @@ jobs:
           git apply --stat /tmp/k7.patch
           git apply /tmp/k7.patch
 
+      - name: Clone and integrate SukiSU builtin (4.19 non-GKI)
+        if: matrix.sukisu == '1'
+        run: |
+          git clone --depth 1 -b builtin https://github.com/SukiSU-Ultra/SukiSU-Ultra.git k419/SukiSU
+          rm -rf k419/SukiSU/.git
+          cd k419
+          ln -sfn ../SukiSU/kernel drivers/kernelsu
+          ls drivers/kernelsu/Makefile drivers/kernelsu/Kconfig || (echo SUKISU_SRC_MISSING && exit 1)
+          echo "--- SukiSU kernel_compat ---"
+          grep -n "path_mount\|path_umount\|selinux_cred" drivers/kernelsu/kernel_compat.c drivers/kernelsu/kernel_compat.h | head -12
+          head -10 drivers/kernelsu/Makefile
+
       - name: Integrate KernelSU into tree
+        if: matrix.sukisu != '1'
         run: |
           cd k419
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           ls drivers/kernelsu/Kconfig drivers/kernelsu/Kbuild || (echo KSU_SRC_MISSING && exit 1)
 
       - name: KernelSU 4.19 compat patch
+        if: matrix.sukisu != '1'
         run: |
           cd k419
           echo 'aW1wb3J0IG9zLCBzeXMsIHNodXRpbCwgcmUKCnJvb3QgPSBzeXMuYXJndlsxXQpyZWYgPSBzeXMuYXJndlsyXQoKZGVmIHJkKHApOgogICAgd2l0aCBvcGVuKHAsIGVuY29kaW5nPSd1dGYtOCcsIGVycm9ycz0nc3Vycm9nYXRlZXNjYXBlJykgYXMgZjogcmV0dXJuIGYucmVhZCgpCmRlZiB3cihwLCBzKToKICAgIHdpdGggb3BlbihwLCAndycsIGVuY29kaW5nPSd1dGYtOCcsIGVycm9ycz0nc3Vycm9nYXRlZXNjYXBlJykgYXMgZjogZi53cml0ZShzKQoKIyAxLiBTRUxpbnV4OiBhZG9wdCB2MC45LjUgKG5hdGl2ZSA0LjE5IHBvbGljeWRiIGFjY2VzcykKZm9yIGYgaW4gKCdydWxlcy5jJywgJ3NlcG9saWN5LmMnLCAnc2Vwb2xpY3kuaCcpOgogICAgc2h1dGlsLmNvcHlmaWxlKG9zLnBhdGguam9pbihyZWYsICdzZWxpbnV4JywgZiksIG9zLnBhdGguam9pbihyb290LCAnc2VsaW51eCcsIGYpKQogICAgcHJpbnQoJ3JlcGxhY2VkIHNlbGludXgvJXMnICUgZikKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3NlbGludXgnLCAncnVsZXMuYycpCnMgPSByZChwKQpzID0gcy5yZXBsYWNlKCcjaW5jbHVkZSAiLi4va2xvZy5oIicsICcjaW5jbHVkZSAia2xvZy5oIicpCnMgPSByZS5zdWIocideI2RlZmluZSBLRVJORUxfU1VfRE9NQUlOIC4qXG4nLCAnJywgcywgZmxhZ3M9cmUuTSkKcyA9IHJlLnN1YihyJ14jZGVmaW5lIEtFUk5FTF9TVV9GSUxFIC4qXG4nLCAnJywgcywgZmxhZ3M9cmUuTSkKcyA9IHJlLnN1YihyJ14jZGVmaW5lIEtFUk5FTF9FWEVDX1RZUEUgLipcbicsICcnLCBzLCBmbGFncz1yZS5NKQpzID0gcy5yZXBsYWNlKCdpbnQgaGFuZGxlX3NlcG9saWN5KHVuc2lnbmVkIGxvbmcgYXJnMywgdm9pZCBfX3VzZXIgKmFyZzQpXG57JywKICAgICAgICAgICAgICAnaW50IGhhbmRsZV9zZXBvbGljeSh2b2lkIF9fdXNlciAqYXJnNCwgdTY0IHVudXNlZF9sZW4pXG57XG5cdCh2b2lkKXVudXNlZF9sZW47JykKd3IocCwgcykKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3NlbGludXgnLCAnc2Vwb2xpY3kuYycpCnMgPSByZChwKQpzID0gcy5yZXBsYWNlKCcjaW5jbHVkZSAiLi4va2xvZy5oIicsICcjaW5jbHVkZSAia2xvZy5oIicpCnMgPSBzLnJlcGxhY2UoJyNpbmNsdWRlICIuLi9rZXJuZWxfY29tcGF0LmgiIC8vIEFkZCBjaGVjayBIdWF3ZWkgRGV2aWNlXG4nLCAnJykKd3IocCwgcykKCiMgMi4gZHJvcCB1bml0cyB0aGF0IG5lZWQgNS54IGtlcm5lbCBpbnRlcm5hbHMKa2IgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ0tidWlsZCcpCnMgPSByZChrYikKZm9yIGxpbmUgaW4gKCdpbmZyYS9maWxlX3dyYXBwZXIubycsICdpbmZyYS9zZWNjb21wX2NhY2hlLm8nLCAnbWFuYWdlci9wa2dfb2JzZXJ2ZXIubycsCiAgICAgICAgICAgICAnaW5mcmEvYnRmX3BhcnNlci5vJywgJ3NlbGludXgvaW5vZGUubycpOgogICAgc3JjID0gJ2tlcm5lbHN1LW9ianMgKz0gJXNcbicgJSBsaW5lCiAgICBpZiBzcmMgaW4gczoKICAgICAgICBzID0gcy5yZXBsYWNlKHNyYywgJyMgNC4xOSBkcm9wOiAlc1xuJyAlIGxpbmUpCiAgICBlbHNlOgogICAgICAgIHByaW50KCdXQVJOIGRyb3AgbWlzczogJyArIGxpbmUpCnMgKz0gJ1xuY2NmbGFncy15ICs9IC1ES1NVX0NPTVBBVF9VU0VfU0VMSU5VWF9TVEFURVxuJwpzICs9ICdjY2ZsYWdzLXkgKz0gLWluY2x1ZGUgJChLU1VfS0VSTkVMX0RJUikvaW5jbHVkZS9rc3U0MTlfY29tcGF0LmhcbicKd3Ioa2IsIHMpCgojIDMuIHNlbGludXhfaGlkZSBzdHViICg1LjQrIHNlbGludXhfc3RhdGUgaW50ZXJuYWxzKQp3cihvcy5wYXRoLmpvaW4ocm9vdCwgJ2ZlYXR1cmUnLCAnc2VsaW51eF9oaWRlLmMnKSwgJycnI2luY2x1ZGUgInNlbGludXhfaGlkZS5oIgoKLyogNC4xOTogc2VsaW51eF9oaWRlIHJlbGllcyBvbiA1LjQrIHNlbGludXhfc3RhdGUgaW50ZXJuYWxzOyBzdHViYmVkICovCnZvaWQga3N1X3NlbGludXhfaGlkZV9pbml0KCkge30Kdm9pZCBrc3Vfc2VsaW51eF9oaWRlX2V4aXQoKSB7fQp2b2lkIGtzdV9zZWxpbnV4X2hpZGVfZHJvcF9iYWNrdXBfaWZfdW51c2VkKCkge30Kdm9pZCBrc3Vfc2VsaW51eF9oaWRlX2hhbmRsZV9zZWNvbmRfc3RhZ2UoKSB7fQp2b2lkIGtzdV9zZWxpbnV4X2hpZGVfaGFuZGxlX3Bvc3RfZnNfZGF0YSgpIHt9CicnJykKCiMgNC4gY29yZS9pbml0LmMgZ3VhcmRzCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ2NvcmUvaW5pdC5jJykKcyA9IHJkKHApCnMgPSBzLnJlcGxhY2UoJyNpbmNsdWRlICJpbmZyYS9maWxlX3dyYXBwZXIuaCInLAogICAgICAgICAgICAgICcjaWYgTElOVVhfVkVSU0lPTl9DT0RFID49IEtFUk5FTF9WRVJTSU9OKDUsIDEsIDApXG4jaW5jbHVkZSAiaW5mcmEvZmlsZV93cmFwcGVyLmgiXG4jZW5kaWYnKQpzID0gcy5yZXBsYWNlKCcgICAgICAgIGtzdV9maWxlX3dyYXBwZXJfaW5pdCgpOycsCiAgICAgICAgICAgICAgJyNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPj0gS0VSTkVMX1ZFUlNJT04oNSwgMSwgMClcbiAgICAgICAga3N1X2ZpbGVfd3JhcHBlcl9pbml0KCk7XG4jZW5kaWYnKQp3cihwLCBzKQoKIyA1LiBoZWFkZXIgLyBpbmNsdWRlIGZpeGVzCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ2luZnJhL3N1X21vdW50X25zLmMnKQp3cihwLCByZChwKS5yZXBsYWNlKCcjaW5jbHVkZSA8dWFwaS9saW51eC9tb3VudC5oPicsICcjaW5jbHVkZSA8bGludXgvbW91bnQuaD4nKSkKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3N1bG9nL2V2ZW50LmMnKQp3cihwLCByZChwKS5yZXBsYWNlKCcjaW5jbHVkZSA8bGludXgvbWlubWF4Lmg+JywgJyNpbmNsdWRlIDxsaW51eC9rZXJuZWwuaD4nKSkKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3N1cGVyY2FsbC9kaXNwYXRjaC5jJykKcyA9IHJkKHApCmlmICcjaW5jbHVkZSA8bGludXgvc2NoZWQvc2lnbmFsLmg+JyBub3QgaW4gczoKICAgIHMgPSAnI2luY2x1ZGUgPGxpbnV4L3NjaGVkL3NpZ25hbC5oPlxuI2luY2x1ZGUgPGxpbnV4L2luaXRfdGFzay5oPlxuJyArIHMKd3IocCwgcykKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3BvbGljeS9hcHBfcHJvZmlsZS5jJykKd3IocCwgcmQocCkucmVwbGFjZSgnICAgIGF0b21pY19zZXQoJmN1cnJlbnQtPnNlY2NvbXAuZmlsdGVyX2NvdW50LCAwKTsnLAogICAgICAgICAgICAgICAgICAgICcjaWYgTElOVVhfVkVSU0lPTl9DT0RFID49IEtFUk5FTF9WRVJTSU9OKDUsIDAsIDApXG4gICAgYXRvbWljX3NldCgmY3VycmVudC0+c2VjY29tcC5maWx0ZXJfY291bnQsIDApO1xuI2VuZGlmJykpCgojIDYuIGNvbXBhdCBoZWFkZXIKY29tcGF0ID0gJycnI2lmbmRlZiBfS1NVNDE5X0NPTVBBVF9ICiNkZWZpbmUgX0tTVTQxOV9DT01QQVRfSAoKI2luY2x1ZGUgPGxpbnV4L3ZlcnNpb24uaD4KCiNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig1LCAxLCAwKQoKI2luY2x1ZGUgPGxpbnV4L2tlcm5lbC5oPgojaW5jbHVkZSA8bGludXgvc2NoZWQvc2lnbmFsLmg+CiNpbmNsdWRlIDxsaW51eC9pbml0X3Rhc2suaD4KI2luY2x1ZGUgPGxpbnV4L3VhY2Nlc3MuaD4KI2luY2x1ZGUgPGxpbnV4L3N0cmluZy5oPgoKI2lmbmRlZiBmYWxsdGhyb3VnaAojZGVmaW5lIGZhbGx0aHJvdWdoIGRvIHt9IHdoaWxlICgwKQojZW5kaWYKCiNpZm5kZWYgTU9EVUxFX0lNUE9SVF9OUwojZGVmaW5lIE1PRFVMRV9JTVBPUlRfTlMobnMpCiNlbmRpZgoKI2lmbmRlZiBzdHJzY3B5X3BhZAojZGVmaW5lIHN0cnNjcHlfcGFkKGRzdCwgc3JjLCBjb3VudCkgc3Ryc2NweShkc3QsIHNyYywgY291bnQpCiNlbmRpZgoKI2lmbmRlZiBUV0FfUkVTVU1FCiNkZWZpbmUgVFdBX1JFU1VNRSB0cnVlCiNlbmRpZgoKI2lmbmRlZiBjb3B5X3RvX2tlcm5lbF9ub2ZhdWx0CiNkZWZpbmUgY29weV90b19rZXJuZWxfbm9mYXVsdChkc3QsIHNyYywgc2l6ZSkgcHJvYmVfa2VybmVsX3dyaXRlKGRzdCwgc3JjLCBzaXplKQojZW5kaWYKCiNpZm5kZWYgY29weV9mcm9tX2tlcm5lbF9ub2ZhdWx0CiNkZWZpbmUgY29weV9mcm9tX2tlcm5lbF9ub2ZhdWx0KGRzdCwgc3JjLCBzaXplKSBwcm9iZV9rZXJuZWxfcmVhZChkc3QsIHNyYywgc2l6ZSkKI2VuZGlmCgpzdGF0aWMgaW5saW5lIGxvbmcga3N1NDE5X3N0cm5jcHlfZnJvbV91c2VyX25vZmF1bHQoY2hhciAqZHN0LAoJCQkJCQkgICAgY29uc3Qgdm9pZCBfX3VzZXIgKnVuc2FmZV9hZGRyLAoJCQkJCQkgICAgbG9uZyBjb3VudCkKewoJbG9uZyByZXQ7CgoJaWYgKGNvdW50IDw9IDApCgkJcmV0dXJuIDA7CglyZXQgPSBfX2NvcHlfZnJvbV91c2VyX2luYXRvbWljKGRzdCwgdW5zYWZlX2FkZHIsIGNvdW50KTsKCXJldHVybiByZXQgPyAtRUZBVUxUIDogY291bnQ7Cn0KI2RlZmluZSBzdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0IGtzdTQxOV9zdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0CgpzdGF0aWMgaW5saW5lIGxvbmcga3N1NDE5X2NvcHlfdG9fdXNlcl9ub2ZhdWx0KHZvaWQgX191c2VyICpkc3QsIGNvbnN0IHZvaWQgKnNyYywgbG9uZyBjb3VudCkKewoJcmV0dXJuIF9fY29weV90b191c2VyX2luYXRvbWljKGRzdCwgc3JjLCBjb3VudCkgPyAtRUZBVUxUIDogMDsKfQojZGVmaW5lIGNvcHlfdG9fdXNlcl9ub2ZhdWx0IGtzdTQxOV9jb3B5X3RvX3VzZXJfbm9mYXVsdAoKc3RhdGljIGlubGluZSBsb25nIGtzdTQxOV9jb3B5X2Zyb21fdXNlcl9ub2ZhdWx0KHZvaWQgKmRzdCwgY29uc3Qgdm9pZCBfX3VzZXIgKnNyYywgbG9uZyBjb3VudCkKewoJcmV0dXJuIF9fY29weV9mcm9tX3VzZXJfaW5hdG9taWMoZHN0LCBzcmMsIGNvdW50KSA/IC1FRkFVTFQgOiAwOwp9CiNkZWZpbmUgY29weV9mcm9tX3VzZXJfbm9mYXVsdCBrc3U0MTlfY29weV9mcm9tX3VzZXJfbm9mYXVsdAoKI2VuZGlmIC8qIDwgNS4xICovCiNlbmRpZiAvKiBfS1NVNDE5X0NPTVBBVF9IICovCicnJwp3cihvcy5wYXRoLmpvaW4ocm9vdCwgJ2luY2x1ZGUnLCAna3N1NDE5X2NvbXBhdC5oJyksIGNvbXBhdCkKCiMgNy4gNC4xOSBjcmVkIGhlbHBlciBmb3Igc2VsaW51eC5jCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3NlbGludXgnLCAnc2VsaW51eC5jJykKcyA9IHJkKHApCmlmICcjaW5jbHVkZSAib2Jqc2VjLmgiJyBpbiBzIGFuZCAna3N1NDE5X3NlbGludXhfY3JlZCcgbm90IGluIHM6CiAgICBzID0gcy5yZXBsYWNlKCcjaW5jbHVkZSAib2Jqc2VjLmgiJywKICAgICAgICAgICAgICAgICAgJyNpbmNsdWRlICJvYmpzZWMuaCJcbicKICAgICAgICAgICAgICAgICAgJyNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig1LCAxLCAwKVxuJwogICAgICAgICAgICAgICAgICAnc3RhdGljIGlubGluZSBzdHJ1Y3QgdGFza19zZWN1cml0eV9zdHJ1Y3QgKmtzdTQxOV9zZWxpbnV4X2NyZWQoY29uc3Qgc3RydWN0IGNyZWQgKmNyZWQpXG4nCiAgICAgICAgICAgICAgICAgICd7XG4nCiAgICAgICAgICAgICAgICAgICdcdHJldHVybiAoc3RydWN0IHRhc2tfc2VjdXJpdHlfc3RydWN0ICopY3JlZC0+c2VjdXJpdHk7XG4nCiAgICAgICAgICAgICAgICAgICd9XG4nCiAgICAgICAgICAgICAgICAgICcjZGVmaW5lIHNlbGludXhfY3JlZChjKSBrc3U0MTlfc2VsaW51eF9jcmVkKGMpXG4nCiAgICAgICAgICAgICAgICAgICcjZW5kaWYnKQogICAgd3IocCwgcykKZWxzZToKICAgIHByaW50KCdXQVJOIHNlbGludXguYyBvYmpzZWMgaW5jbHVkZSBub3QgZm91bmQnKQoKIyA4LiBzdHVicyBmb3Igc3ltYm9scyBhYnNlbnQgb24gNC4xOSAobGluayBzdGFnZSkKc3R1YiA9ICcnJyNpbmNsdWRlIDxsaW51eC9rZXJuZWwuaD4KI2luY2x1ZGUgPGxpbnV4L3ZlcnNpb24uaD4KI2luY2x1ZGUgPGxpbnV4L2ZzLmg+CiNpbmNsdWRlIDxsaW51eC9zY2hlZC5oPgojaW5jbHVkZSA8bGludXgvcGF0aC5oPgojaW5jbHVkZSA8bGludXgvbW91bnQuaD4KCiNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig1LCAxLCAwKQoKaW50IGtzdV9pbnN0YWxsX2ZpbGVfd3JhcHBlcihpbnQgZmQpCnsKCXJldHVybiAtRU5PU1lTOwp9CgpzdHJ1Y3Qgc2VjY29tcF9maWx0ZXI7CnZvaWQga3N1X3NlY2NvbXBfYWxsb3dfY2FjaGUoc3RydWN0IHNlY2NvbXBfZmlsdGVyICpmaWx0ZXIsIGludCBucikgeyB9CnZvaWQga3N1X3NlY2NvbXBfY2xlYXJfY2FjaGUoc3RydWN0IHNlY2NvbXBfZmlsdGVyICpmaWx0ZXIsIGludCBucikgeyB9CgppbnQgcGF0aF9tb3VudChjb25zdCBjaGFyICpkZXZfbmFtZSwgc3RydWN0IHBhdGggKnBhdGgsIGNvbnN0IGNoYXIgKnR5cGVfcGFnZSwKCSAgICAgICB1bnNpZ25lZCBsb25nIGZsYWdzLCB2b2lkICpkYXRhX3BhZ2UpCnsKCXJldHVybiAtRU5PU1lTOwp9CgppbnQgcGF0aF91bW91bnQoc3RydWN0IHBhdGggKnBhdGgsIGludCBmbGFncykKewoJcmV0dXJuIC1FTk9TWVM7Cn0KCnZvaWQgc2VjY29tcF9maWx0ZXJfcmVsZWFzZShzdHJ1Y3QgdGFza19zdHJ1Y3QgKnRzaykgeyB9CgppbnQga3N1X29ic2VydmVyX2luaXQodm9pZCkgeyByZXR1cm4gMDsgfQp2b2lkIGtzdV9vYnNlcnZlcl9leGl0KHZvaWQpIHsgfQoKI2VuZGlmCicnJwp3cihvcy5wYXRoLmpvaW4ocm9vdCwgJ2luZnJhJywgJ2tzdTQxOV9zdHViLmMnKSwgc3R1YikKCmtiID0gb3MucGF0aC5qb2luKHJvb3QsICdLYnVpbGQnKQpzID0gcmQoa2IpCmlmICdrc3U0MTlfc3R1Yi5vJyBub3QgaW4gczoKICAgIHMgPSBzLnJlcGxhY2UoJyMgNC4xOSBkcm9wOiBmZWF0dXJlL3NlbGludXhfaGlkZS5vXG4nLCAnJykKICAgIHMgKz0gJ2tlcm5lbHN1LW9ianMgKz0gaW5mcmEva3N1NDE5X3N0dWIub1xuJwp3cihrYiwgcykKCnByaW50KCdjb21wYXQgdjMgZG9uZScpCg==' | base64 -d > /tmp/ksu332_compat2.py
@@ -178,6 +199,7 @@ jobs:
           cd k419
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
           scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH -e EXT4_FS -e KPROBES ${{ matrix.ksuflag }}
+          if [ "${{ matrix.sukisu }}" = "1" ]; then scripts/config --file out/.config -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU; fi
           echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
           grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS)=' out/.config
@@ -243,7 +265,7 @@ jobs:
           path: art/
 
       - name: Publish ksu Image to release
-        if: matrix.variant == 'clang12-ksu'
+        if: matrix.variant == 'clang12-ksu' || matrix.sukisu == '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
