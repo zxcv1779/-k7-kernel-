@@ -9,6 +9,19 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: noksu-gcc10
+            cc: aarch64-linux-gnu-gcc-10
+            ksuflag: "-d KSU"
+          - variant: noksu-gcc11
+            cc: aarch64-linux-gnu-gcc
+            ksuflag: "-d KSU"
+          - variant: ksu-gcc11
+            cc: aarch64-linux-gnu-gcc
+            ksuflag: ""
     steps:
       - name: Install deps
         run: |
@@ -124,15 +137,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: k419/out
-          key: kout-${{ github.run_id }}
+          key: kout-${{ matrix.variant }}-${{ github.run_id }}
           restore-keys: |
-            kout-
+            kout-${{ matrix.variant }}-
 
       - name: Configure
         run: |
           cd k419
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
-          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP
+          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP ${{ matrix.ksuflag }}
+          echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
           grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS)=' out/.config
           echo "--- debug locks must all be off ---"
@@ -142,7 +156,7 @@ jobs:
         run: |
           cd k419
           export LC_ALL=C LANG=C
-          aarch64-linux-gnu-gcc-10 --version | head -1
+          ${{ matrix.cc }} --version | head -1
           aarch64-linux-gnu-ld --version | head -1
           sed -i 's/-Werror=/-Wno-error=/g' Makefile scripts/Makefile.build scripts/Makefile.lib 2>/dev/null || true
           set -o pipefail
@@ -156,7 +170,7 @@ jobs:
             OPLUS_FEATURE_PADL_STATISTICS=yes \
             OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             OPLUS_FEATURE_PROCESS_RECLAIM=yes \
-            CC=aarch64-linux-gnu-gcc-10 CROSS_COMPILE=aarch64-linux-gnu- \
+            CC=${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
             Image dtbs 2>&1 | tee /tmp/build.log || true
@@ -193,5 +207,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: k7-kernel
+          name: k7-${{ matrix.variant }}
           path: art/
