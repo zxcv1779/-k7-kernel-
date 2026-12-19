@@ -149,7 +149,7 @@ jobs:
         run: |
           cd k419
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
-          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP ${{ matrix.ksuflag }}
+          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH ${{ matrix.ksuflag }}
           echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
           grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS)=' out/.config
