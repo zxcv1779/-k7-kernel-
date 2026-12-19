@@ -13,7 +13,7 @@ jobs:
       - name: Install deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+          sudo apt-get install -y -qq gcc-aarch64-linux-gnu gcc-10-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             cpio bc flex bison libelf-dev libssl-dev device-tree-compiler
 
       - name: Clone OPPO kernel (reno5-r-c)
@@ -142,6 +142,8 @@ jobs:
         run: |
           cd k419
           export LC_ALL=C LANG=C
+          aarch64-linux-gnu-gcc-10 --version | head -1
+          aarch64-linux-gnu-ld --version | head -1
           sed -i 's/-Werror=/-Wno-error=/g' Makefile scripts/Makefile.build scripts/Makefile.lib 2>/dev/null || true
           set -o pipefail
           free -m
@@ -154,7 +156,7 @@ jobs:
             OPLUS_FEATURE_PADL_STATISTICS=yes \
             OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             OPLUS_FEATURE_PROCESS_RECLAIM=yes \
-            CC=aarch64-linux-gnu-gcc CROSS_COMPILE=aarch64-linux-gnu- \
+            CC=aarch64-linux-gnu-gcc-10 CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
             Image dtbs 2>&1 | tee /tmp/build.log || true
