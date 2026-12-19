@@ -66,25 +66,10 @@ jobs:
           sed -i '/^CLANG_FLAGS.*-no-integrated-as$/a CLANG_FLAGS += -B/opt/xtools/' Makefile
           grep -n 'CLANG_FLAGS' Makefile | head -10
           /opt/xtools/as --version | head -1
-          # clang12 不再把 stpcpy 内联展开，4.19 内核里没有这个实现 -> vmlinux 链接 undefined reference
+          # clang12 no longer inlines stpcpy; 4.19 has no implementation, vmlinux link would fail
           if ! grep -q '^char \*stpcpy' lib/string.c; then
-            cat >> lib/string.c <<'STPCEOF'
-
-char *stpcpy(char *dest, const char *src)
-{
-	char *p = dest;
-
-	while ((*p++ = *src++) != '\0')
-		;
-	return --p;
-}
-EXPORT_SYMBOL(stpcpy);
-STPCEOF
+            echo 'CmNoYXIgKnN0cGNweShjaGFyICpkZXN0LCBjb25zdCBjaGFyICpzcmMpCnsKCWNoYXIgKnAgPSBkZXN0OwoKCXdoaWxlICgoKnArKyA9ICpzcmMrKykgIT0gJ1wwJykKCQk7CglyZXR1cm4gLS1wOwp9CkVYUE9SVF9TWU1CT0woc3RwY3B5KTsK' | base64 -d >> lib/string.c
             echo "added stpcpy to lib/string.c"
-          fi
-          if ! grep -q 'stpcpy' include/linux/string.h; then
-            printf 'extern char *stpcpy(char *dest, const char *src);\n' >> include/linux/string.h
-            echo "declared stpcpy in include/linux/string.h"
           fi
           grep -n 'mgeneral-regs-only' arch/arm64/Makefile
           IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
