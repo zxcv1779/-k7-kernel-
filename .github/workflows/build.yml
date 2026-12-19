@@ -58,11 +58,11 @@ jobs:
           done
           # OPPO 把这行注释掉了，clang 能忍，gcc 会往 memcpy/printk 塞 NEON，FPSIMD 未建立前执行即崩
           if [ -z "${{ matrix.triple }}" ]; then sed -i 's|^#KBUILD_CFLAGS += -mgeneral-regs-only$|KBUILD_CFLAGS += -mgeneral-regs-only|' arch/arm64/Makefile; else echo "clang mode: leave -mgeneral-regs-only commented, same as stock"; fi
-          sed -i '/-no-integrated-as/d' Makefile
-          sed -i '/^AS.*+= *-EL$/d' arch/arm64/Makefile
-          sed -i 's/ -EL//g' arch/arm64/Makefile
-          grep -n 'integrated-as' Makefile | head -5
-          grep -n '\-EL' arch/arm64/Makefile | head -5
+          mkdir -p /opt/xtools
+          for t in as ld objcopy objdump strip nm ar readelf; do ln -sf /usr/bin/aarch64-linux-gnu-$t /opt/xtools/$t; done
+          sed -i '/^CLANG_FLAGS.*-no-integrated-as$/a CLANG_FLAGS += -B/opt/xtools/' Makefile
+          grep -n 'CLANG_FLAGS' Makefile | head -10
+          /opt/xtools/as --version | head -1
           grep -n 'mgeneral-regs-only' arch/arm64/Makefile
           IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
           for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
