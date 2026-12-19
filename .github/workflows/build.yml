@@ -15,24 +15,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: clang12-noreloc
+          - variant: clang12-stockcfg
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: "-d KSU"
-            cfgextra: "-e EXPERT -d RANDOMIZE_BASE -d RELOCATABLE"
+            cfgextra: ""
+            cfgfile: "../k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
-          - variant: clang12-noreloc-ksu
-            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
-            triple: aarch64-linux-gnu
-            ksuflag: ""
-            cfgextra: "-e EXPERT -d RANDOMIZE_BASE -d RELOCATABLE"
-            ldtok: "LD=aarch64-linux-gnu-ld"
-          - variant: clang12-lld-ksu
+          - variant: clang12-stockcfg-ksu
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: ""
             cfgextra: ""
+            cfgfile: "../k7-stock.config"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-stockcfg-lld-ksu
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: ""
+            cfgextra: ""
+            cfgfile: "../k7-stock.config"
             ldtok: "LD=ld.lld-12"
+          - variant: clang12-stockcfg-noreloc-ksu
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: ""
+            cfgextra: "-e EXPERT -d RANDOMIZE_BASE -d RELOCATABLE"
+            cfgfile: "../k7-stock.config"
+            ldtok: "LD=aarch64-linux-gnu-ld"
     steps:
       - name: Install deps
         run: |
@@ -202,7 +212,13 @@ jobs:
       - name: Configure
         run: |
           cd k419
-          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
+          mkdir -p out
+          if [ -n "${{ matrix.cfgfile }}" ]; then
+            cp "${{ matrix.cfgfile }}" out/.config
+            echo "USING_STOCK_DEVICE_CONFIG=${{ matrix.cfgfile }}"
+          else
+            make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
+          fi
           scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH -e EXT4_FS -e KPROBES ${{ matrix.ksuflag }} ${{ matrix.cfgextra }}
           if [ "${{ matrix.sukisu }}" = "1" ]; then scripts/config --file out/.config -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU; fi
           echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
@@ -271,12 +287,12 @@ jobs:
           path: art/
 
       - name: Publish ksu Image to release
-        if: matrix.variant == 'clang12-noreloc-ksu' || matrix.variant == 'clang12-lld-ksu'
+        if: matrix.ksuflag == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd art
-          gh release create "k7-ksu-${{ github.run_number }}" Image \
+          gh release create "k7-ksu-${{ github.run_number }}-${{ matrix.variant }}" Image \
             --repo "${{ github.repository }}" \
-            --title "K7 KernelSU v3.3.2 run ${{ github.run_number }}" \
+            --title "K7 ${{ matrix.variant }} run ${{ github.run_number }}" \
             --notes "KernelSU v3.3.2 on OPPO K7 4.19.157 (4.19.157 lito)" || true
