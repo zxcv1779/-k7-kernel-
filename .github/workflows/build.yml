@@ -14,11 +14,11 @@ jobs:
       matrix:
         include:
           - variant: clang12-noksu
-            cc: "clang-12 --target=aarch64-linux-gnu"
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: "-d KSU"
           - variant: clang12-ksu
-            cc: "clang-12 --target=aarch64-linux-gnu"
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: ""
     steps:
