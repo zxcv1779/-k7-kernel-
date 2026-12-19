@@ -13,20 +13,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: noksu-gcc10
-            cc: aarch64-linux-gnu-gcc-10
+          - variant: clang12-noksu
+            cc: clang-12
+            triple: aarch64-linux-gnu
             ksuflag: "-d KSU"
-          - variant: noksu-gcc11
-            cc: aarch64-linux-gnu-gcc
-            ksuflag: "-d KSU"
-          - variant: ksu-gcc11
-            cc: aarch64-linux-gnu-gcc
+          - variant: clang12-ksu
+            cc: clang-12
+            triple: aarch64-linux-gnu
             ksuflag: ""
     steps:
       - name: Install deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-aarch64-linux-gnu gcc-10-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+          sudo apt-get install -y -qq clang-12 lld-12 gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             cpio bc flex bison libelf-dev libssl-dev device-tree-compiler
 
       - name: Clone OPPO kernel (reno5-r-c)
@@ -58,7 +57,7 @@ jobs:
             if [ -f "$m" ] && ! grep -q 'filter-out -mgeneral-regs-only' "$m"; then printf 'KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))\n' >> "$m"; echo patched $m; fi
           done
           # OPPO 把这行注释掉了，clang 能忍，gcc 会往 memcpy/printk 塞 NEON，FPSIMD 未建立前执行即崩
-          sed -i 's|^#KBUILD_CFLAGS += -mgeneral-regs-only$|KBUILD_CFLAGS += -mgeneral-regs-only|' arch/arm64/Makefile
+          if [ -z "${{ matrix.triple }}" ]; then sed -i 's|^#KBUILD_CFLAGS += -mgeneral-regs-only$|KBUILD_CFLAGS += -mgeneral-regs-only|' arch/arm64/Makefile; else echo "clang mode: leave -mgeneral-regs-only commented, same as stock"; fi
           grep -n 'mgeneral-regs-only' arch/arm64/Makefile
           IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
           for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
@@ -170,7 +169,7 @@ jobs:
             OPLUS_FEATURE_PADL_STATISTICS=yes \
             OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             OPLUS_FEATURE_PROCESS_RECLAIM=yes \
-            CC=${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- \
+            CC=${{ matrix.cc }} CLANG_TRIPLE=${{ matrix.triple }} CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
             Image dtbs 2>&1 | tee /tmp/build.log || true
