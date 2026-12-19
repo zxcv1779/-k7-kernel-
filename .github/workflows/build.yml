@@ -31,10 +31,13 @@ jobs:
       - name: Clone OPPO kernel (reno5-r-c)
         run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
 
-      - name: Clone SukiSU-Nova builtin-new (2026-11-16)
+      - name: Clone SukiSU-Nova (main branch, kprobe hook)
         run: |
-          git clone --depth 1 -b builtin-new https://github.com/SukiSU-Nova/SukiSU-Nova.git k419/SukiSU
+          git clone --depth 1 -b main https://github.com/SukiSU-Nova/SukiSU-Nova.git k419/SukiSU
           rm -rf k419/SukiSU/.git
+          echo "--- SukiSU kernel dir ---"
+          ls k419/SukiSU/kernel/ | head -20
+          grep -n "config KSU" -A 8 k419/SukiSU/kernel/Kconfig | head -40
 
 
       - name: Apply K7 patch
@@ -63,6 +66,26 @@ jobs:
           sed -i '/^CLANG_FLAGS.*-no-integrated-as$/a CLANG_FLAGS += -B/opt/xtools/' Makefile
           grep -n 'CLANG_FLAGS' Makefile | head -10
           /opt/xtools/as --version | head -1
+          # clang12 不再把 stpcpy 内联展开，4.19 内核里没有这个实现 -> vmlinux 链接 undefined reference
+          if ! grep -q '^char \*stpcpy' lib/string.c; then
+            cat >> lib/string.c <<'STPCEOF'
+
+char *stpcpy(char *dest, const char *src)
+{
+	char *p = dest;
+
+	while ((*p++ = *src++) != '\0')
+		;
+	return --p;
+}
+EXPORT_SYMBOL(stpcpy);
+STPCEOF
+            echo "added stpcpy to lib/string.c"
+          fi
+          if ! grep -q 'stpcpy' include/linux/string.h; then
+            printf 'extern char *stpcpy(char *dest, const char *src);\n' >> include/linux/string.h
+            echo "declared stpcpy in include/linux/string.h"
+          fi
           grep -n 'mgeneral-regs-only' arch/arm64/Makefile
           IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
           for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
