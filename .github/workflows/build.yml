@@ -31,13 +31,13 @@ jobs:
       - name: Clone OPPO kernel (reno5-r-c)
         run: git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
 
-      - name: Clone SukiSU-Nova (main branch, kprobe hook)
+      - name: Clone KernelSU v3.3.2 (latest release)
         run: |
-          git clone --depth 1 -b main https://github.com/SukiSU-Nova/SukiSU-Nova.git k419/SukiSU
-          rm -rf k419/SukiSU/.git
-          echo "--- SukiSU kernel dir ---"
-          ls k419/SukiSU/kernel/ | head -20
-          grep -n "config KSU" -A 8 k419/SukiSU/kernel/Kconfig | head -40
+          git clone --depth 1 -b v3.3.2 https://github.com/tiann/KernelSU.git k419/KernelSU
+          rm -rf k419/KernelSU/.git
+          echo "--- KernelSU tree ---"
+          ls k419/KernelSU/kernel
+          grep -n "config KSU" -A 8 k419/KernelSU/kernel/Kconfig | head -40
 
 
       - name: Apply K7 patch
@@ -50,8 +50,16 @@ jobs:
       - name: Integrate KernelSU into tree
         run: |
           cd k419
-          ln -sfn ../SukiSU/kernel drivers/kernelsu
-          ls drivers/kernelsu/Kconfig drivers/kernelsu/Makefile || (echo KSU_SRC_MISSING && exit 1)
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          ls drivers/kernelsu/Kconfig drivers/kernelsu/Kbuild || (echo KSU_SRC_MISSING && exit 1)
+
+      - name: KernelSU 4.19 compat patch
+        run: |
+          cd k419
+          echo 'aW1wb3J0IG9zLCBzeXMKCnJvb3QgPSBzeXMuYXJndlsxXQpkZWYgcmQocCk6CiAgICB3aXRoIG9wZW4ocCwgZW5jb2Rpbmc9J3V0Zi04JywgZXJyb3JzPSdzdXJyb2dhdGVlc2NhcGUnKSBhcyBmOiByZXR1cm4gZi5yZWFkKCkKZGVmIHdyKHAsIHMpOgogICAgd2l0aCBvcGVuKHAsICd3JywgZW5jb2Rpbmc9J3V0Zi04JywgZXJyb3JzPSdzdXJyb2dhdGVlc2NhcGUnKSBhcyBmOiBmLndyaXRlKHMpCgprYiA9IG9zLnBhdGguam9pbihyb290LCAnS2J1aWxkJykKcyA9IHJkKGtiKQpkcm9wID0gewogJ2tlcm5lbHN1LW9ianMgKz0gaW5mcmEvZmlsZV93cmFwcGVyLm9cbic6ICAnIyA0LjE5IGRyb3A6IGZfb3AgaW9wb2xsL3JlbWFwX2ZpbGVfcmFuZ2UgbmVlZCA1LjErXG4nLAogJ2tlcm5lbHN1LW9ianMgKz0gaW5mcmEvc2VjY29tcF9jYWNoZS5vXG4nOiAnIyA0LjE5IGRyb3A6IFNFQ0NPTVBfQVJDSF9OQVRJVkVfTlIgbmVlZHMgNS4wK1xuJywKICdrZXJuZWxzdS1vYmpzICs9IG1hbmFnZXIvcGtnX29ic2VydmVyLm9cbic6JyMgNC4xOSBkcm9wOiBmc25vdGlmeSBoYW5kbGVfaW5vZGVfZXZlbnQgbmVlZHMgNS45K1xuJywKICdrZXJuZWxzdS1vYmpzICs9IGluZnJhL2J0Zl9wYXJzZXIub1xuJzogICAnIyA0LjE5IGRyb3A6IG5vIGtlcm5lbCBCVEZcbicsCn0KZm9yIGssIHYgaW4gZHJvcC5pdGVtcygpOgogICAgaWYgayBpbiBzOiBzID0gcy5yZXBsYWNlKGssIHYpCiAgICBlbHNlOiBwcmludCgnV0FSTiBrYnVpbGQgbWlzczogJyArIGsuc3RyaXAoKSkKaWYgJ1RXQV9SRVNVTUU9dHJ1ZScgbm90IGluIHM6CiAgICBzICs9ICdcbmNjZmxhZ3MteSArPSAtRFRXQV9SRVNVTUU9dHJ1ZVxuJwp3cihrYiwgcykKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ2NvcmUvaW5pdC5jJykKcyA9IHJkKHApCnBhaXJzID0gWwogKCcjaW5jbHVkZSAiaW5mcmEvZmlsZV93cmFwcGVyLmgiJywKICAnI2lmIExJTlVYX1ZFUlNJT05fQ09ERSA+PSBLRVJORUxfVkVSU0lPTig1LCAxLCAwKVxuI2luY2x1ZGUgImluZnJhL2ZpbGVfd3JhcHBlci5oIlxuI2VuZGlmJyksCiAoJyAgICAgICAga3N1X2ZpbGVfd3JhcHBlcl9pbml0KCk7JywKICAnI2lmIExJTlVYX1ZFUlNJT05fQ09ERSA+PSBLRVJORUxfVkVSU0lPTig1LCAxLCAwKVxuICAgICAgICBrc3VfZmlsZV93cmFwcGVyX2luaXQoKTtcbiNlbmRpZicpLAogKCcgICAgICAgIGtzdV9vYnNlcnZlcl9pbml0KCk7JywKICAnI2lmIExJTlVYX1ZFUlNJT05fQ09ERSA+PSBLRVJORUxfVkVSU0lPTig1LCA5LCAwKVxuICAgICAgICBrc3Vfb2JzZXJ2ZXJfaW5pdCgpO1xuI2VuZGlmJyksCl0KZm9yIGEsIGIgaW4gcGFpcnM6CiAgICBpZiBhIGluIHM6IHMgPSBzLnJlcGxhY2UoYSwgYikKICAgIGVsc2U6IHByaW50KCdXQVJOIGluaXQuYyBtaXNzOiAnICsgYS5zdHJpcCgpKQp3cihwLCBzKQoKcCA9IG9zLnBhdGguam9pbihyb290LCAnaW5mcmEvc3VfbW91bnRfbnMuYycpCnMgPSByZChwKS5yZXBsYWNlKCcjaW5jbHVkZSA8dWFwaS9saW51eC9tb3VudC5oPicsICcjaW5jbHVkZSA8bGludXgvbW91bnQuaD4nKQp3cihwLCBzKQoKcCA9IG9zLnBhdGguam9pbihyb290LCAncG9saWN5L2FwcF9wcm9maWxlLmMnKQpzID0gcmQocCkKYSA9ICcgICAgYXRvbWljX3NldCgmY3VycmVudC0+c2VjY29tcC5maWx0ZXJfY291bnQsIDApOycKaWYgYSBpbiBzOgogICAgcyA9IHMucmVwbGFjZShhLCAnI2lmIExJTlVYX1ZFUlNJT05fQ09ERSA+PSBLRVJORUxfVkVSU0lPTig1LCAwLCAwKVxuICAgIGF0b21pY19zZXQoJmN1cnJlbnQtPnNlY2NvbXAuZmlsdGVyX2NvdW50LCAwKTtcbiNlbmRpZicpCmVsc2U6CiAgICBwcmludCgnV0FSTiBhcHBfcHJvZmlsZSBtaXNzJykKd3IocCwgcykKcHJpbnQoJ2NvbXBhdCBvaycp' | base64 -d > /tmp/ksu332_compat.py
+          python3 /tmp/ksu332_compat.py KernelSU/kernel
+          echo '--- Kbuild after patch ---'
+          grep -n '4.19 drop\|TWA_RESUME' KernelSU/kernel/Kbuild
 
       - name: Apply 4.19 compatibility fixes
         run: |
@@ -71,6 +79,9 @@ jobs:
             echo 'CmNoYXIgKnN0cGNweShjaGFyICpkZXN0LCBjb25zdCBjaGFyICpzcmMpCnsKCWNoYXIgKnAgPSBkZXN0OwoKCXdoaWxlICgoKnArKyA9ICpzcmMrKykgIT0gJ1wwJykKCQk7CglyZXR1cm4gLS1wOwp9CkVYUE9SVF9TWU1CT0woc3RwY3B5KTsK' | base64 -d >> lib/string.c
             echo "added stpcpy to lib/string.c"
           fi
+          # 4.19 lacks include/linux/pgtable.h (split out in 5.0); KernelSU/sucompat includes it
+          [ -f include/linux/pgtable.h ] || printf '#include <asm/pgtable.h>\n' > include/linux/pgtable.h
+          ls -l include/linux/pgtable.h
           grep -n 'mgeneral-regs-only' arch/arm64/Makefile
           IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
           for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
@@ -157,7 +168,7 @@ jobs:
         run: |
           cd k419
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
-          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH ${{ matrix.ksuflag }}
+          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH -e EXT4_FS -e KPROBES ${{ matrix.ksuflag }}
           echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
           grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS)=' out/.config
