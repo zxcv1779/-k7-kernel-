@@ -15,19 +15,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: clang12-noksu
+          - variant: clang12-noreloc
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: "-d KSU"
-          - variant: clang12-ksu
+            cfgextra: "-e EXPERT -d RANDOMIZE_BASE -d RELOCATABLE"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-noreloc-ksu
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: ""
-          - variant: clang12-sukisu
+            cfgextra: "-e EXPERT -d RANDOMIZE_BASE -d RELOCATABLE"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-lld-ksu
             cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
             triple: aarch64-linux-gnu
             ksuflag: ""
-            sukisu: "1"
+            cfgextra: ""
+            ldtok: "LD=ld.lld-12"
     steps:
       - name: Install deps
         run: |
@@ -198,13 +203,14 @@ jobs:
         run: |
           cd k419
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
-          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH -e EXT4_FS -e KPROBES ${{ matrix.ksuflag }}
+          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH -e EXT4_FS -e KPROBES ${{ matrix.ksuflag }} ${{ matrix.cfgextra }}
           if [ "${{ matrix.sukisu }}" = "1" ]; then scripts/config --file out/.config -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU; fi
           echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
           make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
           grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS)=' out/.config
           echo "--- debug locks must all be off ---"
           grep -E 'DEBUG_SPINLOCK|DEBUG_ALIGN_RODATA|DEBUG_MUTEXES|DEBUG_LOCK_ALLOC|PROVE_LOCKING|LOCKDEP|DEBUG_ATOMIC_SLEEP' out/.config || echo NO_DEBUG_LOCKS
+          grep -E 'CONFIG_(RELOCATABLE|RANDOMIZE_BASE|EXPERT)[ =]' out/.config || echo NO_RELOC_KEYS
 
       - name: Build kernel
         run: |
@@ -224,7 +230,7 @@ jobs:
             OPLUS_FEATURE_PADL_STATISTICS=yes \
             OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             OPLUS_FEATURE_PROCESS_RECLAIM=yes \
-            CC="${{ matrix.cc }}" AS=aarch64-linux-gnu-as CLANG_TRIPLE=${{ matrix.triple }} CROSS_COMPILE=aarch64-linux-gnu- \
+            ${{ matrix.ldtok }} CC="${{ matrix.cc }}" AS=aarch64-linux-gnu-as CLANG_TRIPLE=${{ matrix.triple }} CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
             DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
             Image dtbs 2>&1 | tee /tmp/build.log || true
@@ -265,7 +271,7 @@ jobs:
           path: art/
 
       - name: Publish ksu Image to release
-        if: matrix.variant == 'clang12-ksu' || matrix.sukisu == '1'
+        if: matrix.variant == 'clang12-noreloc-ksu' || matrix.variant == 'clang12-lld-ksu'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
