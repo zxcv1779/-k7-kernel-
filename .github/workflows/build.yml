@@ -115,24 +115,32 @@ jobs:
           else:
               print('WARN: static_call include not found')
           PYEOF
-          # KPM 的 kpm.c 用 5.x 三参 access_ok，4.19 编不过 -> 从构建里摘掉 KPM 目录
+          # KPM: 4.19 的 access_ok 是三参 (type, addr, size)，kpm.c 用的是 5.x 两参写法
           python3 - <<'PYEOF'
           import io, os
-          p = 'drivers/kernelsu/extension/Makefile'
-          if os.path.exists(p):
-              s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
-              out = []
-              for line in s.splitlines():
-                  if 'CONFIG_KPM' in line and not line.strip().startswith('#'):
-                      out.append('# KPM disabled (4.19 access_ok)')
-                  else:
-                      out.append(line)
-              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write('\n'.join(out) + '\n')
-              print('patched ', p)
-          else:
-              print('WARN: extension/Makefile missing')
+          p = 'drivers/kernelsu/extension/kpm/kpm.c'
+          if not os.path.exists(p):
+              print('WARN: kpm.c missing')
+              raise SystemExit(0)
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          if 'ksu419_access_ok' in s:
+              print('kpm access_ok already patched')
+              raise SystemExit(0)
+          s = s.replace('access_ok(', 'ksu419_access_ok(')
+          hdr = (
+              '/* KSU419_ACCESSOK: 4.19 access_ok(type, addr, size) */\n'
+              '#include <linux/version.h>\n'
+              '#include <linux/uaccess.h>\n'
+              '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)\n'
+              '#define ksu419_access_ok(addr, size) access_ok(VERIFY_WRITE, (addr), (size))\n'
+              '#else\n'
+              '#define ksu419_access_ok(addr, size) access_ok((addr), (size))\n'
+              '#endif\n'
+          )
+          io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(hdr + s)
+          print('kpm access_ok compat applied')
           PYEOF
-          grep -n "KPM" drivers/kernelsu/extension/Makefile || echo KPM_OBJ_REMOVED
+          grep -n 'ksu419_access_ok' drivers/kernelsu/extension/kpm/kpm.c | head -5
           head -10 drivers/kernelsu/Makefile
 
       - name: Integrate KernelSU into tree
@@ -308,11 +316,11 @@ jobs:
               '\t\t\t};\n'
               '\t\t\tint _k;\n'
               '\t\t\tfor (_k = 0; _k < ARRAY_SIZE(oppo_rn); _k++) {\n'
-              '\t\t\t\tif (!strncmp(info->volname, oppo_rn[_k], strlen(oppo_rn[_k]))) {\n'
+              '\t\t\t\tif (!strncmp((char *)info->volname, oppo_rn[_k], strlen(oppo_rn[_k]))) {\n'
               '\t\t\t\t\tchar _nn[ARRAY_SIZE(info->volname)];\n'
               '\t\t\t\t\tscnprintf(_nn, sizeof(_nn), "oplus%s", oppo_rn[_k] + 4);\n'
-              '\t\t\t\t\tprintk(KERN_INFO "rename partition name: %s->%s\n", info->volname, _nn);\n'
-              '\t\t\t\t\tstrlcpy(info->volname, _nn, sizeof(info->volname));\n'
+              '\t\t\t\t\tprintk(KERN_INFO "rename partition name: %s->%s\\n", (char *)info->volname, _nn);\n'
+              '\t\t\t\t\tstrlcpy((char *)info->volname, _nn, sizeof(info->volname));\n'
               '\t\t\t\t\tbreak;\n'
               '\t\t\t\t}\n'
               '\t\t\t}\n'
@@ -322,7 +330,8 @@ jobs:
           io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
           print('oppo->oplus rename patch applied')
           PYEOF
-          grep -n "OPPO_RENAME_GPT" block/partitions/efi.c
+          sed -n '/OPPO_RENAME_GPT/,+26p' block/partitions/efi.c
+
       - name: Configure
         run: |
           cd k419
