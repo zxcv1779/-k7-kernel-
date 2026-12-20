@@ -134,6 +134,13 @@ jobs:
             echo 'CmNoYXIgKnN0cGNweShjaGFyICpkZXN0LCBjb25zdCBjaGFyICpzcmMpCnsKCWNoYXIgKnAgPSBkZXN0OwoKCXdoaWxlICgoKnArKyA9ICpzcmMrKykgIT0gJ1wwJykKCQk7CglyZXR1cm4gLS1wOwp9CkVYUE9SVF9TWU1CT0woc3RwY3B5KTsK' | base64 -d >> lib/string.c
             echo "added stpcpy to lib/string.c"
           fi
+          # 原厂配置里 CONFIG_UFSHPB 未开（这是真机状态），但 OPLUS UFS 驱动无条件引用
+          # ufsplus_hpb_status，其定义却受 CONFIG_UFSHPB 保护 -> 编译报 undeclared identifier
+          if grep -q '^#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)$' drivers/scsi/oufs/ufshcd.c; then
+            sed -i 's|^#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)$|#if defined(CONFIG_UFSFEATURE)|' drivers/scsi/oufs/ufshcd.c
+            echo "patched ufshcd hpb guard"
+          fi
+          grep -n "ufsplus_hpb_status" drivers/scsi/oufs/ufshcd.c | head -5
           # 4.19 lacks include/linux/pgtable.h (split out in 5.0); KernelSU/sucompat includes it
           [ -f include/linux/pgtable.h ] || printf '#include <asm/pgtable.h>\n' > include/linux/pgtable.h
           ls -l include/linux/pgtable.h
