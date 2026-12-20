@@ -360,12 +360,12 @@ jobs:
           rw('fs/Makefile', lambda s: s if '+= erofs/' in s else s.replace('obj-$(CONFIG_SQUASHFS)\t\t+= squashfs/', 'obj-$(CONFIG_SQUASHFS)\t\t+= squashfs/\nobj-$(CONFIG_EROFS_FS)\t\t+= erofs/', 1))
           rw('drivers/staging/Kconfig', lambda s: s.replace('source "drivers/staging/erofs/Kconfig"', '# erofs moved to fs/erofs', 1))
           rw('drivers/staging/Makefile', lambda s: s.replace('obj-$(CONFIG_EROFS_FS)\t\t+= erofs/', '# erofs moved to fs/erofs', 1))
-          mg = 'include/linux/magic.h'
+          mg = 'fs/erofs/erofs_fs.h'
           ms = io.open(mg, encoding='utf-8', errors='surrogateescape').read()
           if 'EROFS_SUPER_MAGIC_V1' not in ms:
-              ms += '\n#ifndef EROFS_SUPER_MAGIC_V1\n#define EROFS_SUPER_MAGIC_V1 0xE0F5E1E2\n#endif\n'
+              ms = '#ifndef EROFS_SUPER_MAGIC_V1\n#define EROFS_SUPER_MAGIC_V1 0xE0F5E1E2\n#endif\n' + ms
               io.open(mg, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(ms)
-              print('added EROFS_SUPER_MAGIC_V1 to include/linux/magic.h')
+              print('added EROFS_SUPER_MAGIC_V1 to fs/erofs/erofs_fs.h')
           else:
               print('EROFS magic already present')
           PYEOF
