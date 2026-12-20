@@ -336,12 +336,15 @@ jobs:
         run: |
           rm -rf /tmp/loserofs
           git clone --depth 1 --filter=blob:none --sparse -b lineage-20 https://github.com/LineageOS/android_kernel_xiaomi_sm8250 /tmp/loserofs
-          cd /tmp/loserofs && git sparse-checkout set fs/erofs && cd /tmp
+          cd /tmp/loserofs && git sparse-checkout set fs/erofs include/trace/events/erofs.h && cd /tmp
           ls /tmp/loserofs/fs/erofs | tr '\n' ' '
           cd $GITHUB_WORKSPACE/k419
           rm -rf drivers/staging/erofs
           mkdir -p fs/erofs
           cp -a /tmp/loserofs/fs/erofs/. fs/erofs/
+          mkdir -p include/trace/events
+          cp -a /tmp/loserofs/include/trace/events/erofs.h include/trace/events/erofs.h
+          ls -l include/trace/events/erofs.h
           python3 - <<'PYEOF'
           import io
           def rw(p, fn):
@@ -360,12 +363,13 @@ jobs:
           echo "--- erofs hook points ---"
           grep -n "erofs" fs/Kconfig fs/Makefile drivers/staging/Kconfig drivers/staging/Makefile || true
           python3 - <<'PYEOF'
-          import io, sys
+          import io, os, sys
           k = io.open('fs/Kconfig', encoding='utf-8', errors='surrogateescape').read()
           m = io.open('fs/Makefile', encoding='utf-8', errors='surrogateescape').read()
           bad = []
           if 'fs/erofs/Kconfig' not in k: bad.append('KCONFIG_PATCH_FAILED')
           if '+= erofs/' not in m: bad.append('FSDIR_PATCH_FAILED')
+          if not os.path.exists('include/trace/events/erofs.h'): bad.append('TRACE_HDR_MISSING')
           if bad:
               print(' '.join(bad))
               sys.exit(1)
@@ -410,6 +414,7 @@ jobs:
           aarch64-linux-gnu-ld --version | head -1
           sed -i 's/-Werror=/-Wno-error=/g' Makefile scripts/Makefile.build scripts/Makefile.lib 2>/dev/null || true
           set -o pipefail
+          rm -f out/arch/arm64/boot/Image
           free -m
           df -h / /tmp
           make -k O=out ARCH=arm64 -j2 CONFIG_SHELL=/bin/bash \
