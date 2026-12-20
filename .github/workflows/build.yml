@@ -359,8 +359,18 @@ jobs:
           PYEOF
           echo "--- erofs hook points ---"
           grep -n "erofs" fs/Kconfig fs/Makefile drivers/staging/Kconfig drivers/staging/Makefile || true
-          grep -q 'source "fs/erofs/Kconfig"' fs/Kconfig || (echo KCONFIG_PATCH_FAILED && exit 1)
-          grep -q 'CONFIG_EROFS_FS)\t\t+= erofs/' fs/Makefile || (echo FSDIR_PATCH_FAILED && exit 1)
+          python3 - <<'PYEOF'
+          import io, sys
+          k = io.open('fs/Kconfig', encoding='utf-8', errors='surrogateescape').read()
+          m = io.open('fs/Makefile', encoding='utf-8', errors='surrogateescape').read()
+          bad = []
+          if 'fs/erofs/Kconfig' not in k: bad.append('KCONFIG_PATCH_FAILED')
+          if '+= erofs/' not in m: bad.append('FSDIR_PATCH_FAILED')
+          if bad:
+              print(' '.join(bad))
+              sys.exit(1)
+          print('graft hooks verified')
+          PYEOF
           ls fs/erofs | wc -l
           rm -rf out/drivers/staging out/fs
           echo "cleaned stale out/drivers/staging out/fs (Kbuild archive staleness)"
