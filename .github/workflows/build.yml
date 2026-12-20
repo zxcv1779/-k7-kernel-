@@ -48,6 +48,8 @@ jobs:
             cfgfile: "k7-stock.config"
             ldtok: "LD=aarch64-linux-gnu-ld"
     steps:
+      - uses: actions/checkout@v4
+
       - name: Install deps
         run: |
           sudo apt-get update -qq
