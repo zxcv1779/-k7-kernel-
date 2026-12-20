@@ -115,6 +115,24 @@ jobs:
           else:
               print('WARN: static_call include not found')
           PYEOF
+          # KPM 的 kpm.c 用 5.x 三参 access_ok，4.19 编不过 -> 从构建里摘掉 KPM 目录
+          python3 - <<'PYEOF'
+          import io, os
+          p = 'drivers/kernelsu/extension/Makefile'
+          if os.path.exists(p):
+              s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+              out = []
+              for line in s.splitlines():
+                  if 'CONFIG_KPM' in line and not line.strip().startswith('#'):
+                      out.append('# KPM disabled (4.19 access_ok)')
+                  else:
+                      out.append(line)
+              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write('\n'.join(out) + '\n')
+              print('patched ', p)
+          else:
+              print('WARN: extension/Makefile missing')
+          PYEOF
+          grep -n "KPM" drivers/kernelsu/extension/Makefile || echo KPM_OBJ_REMOVED
           head -10 drivers/kernelsu/Makefile
 
       - name: Integrate KernelSU into tree
@@ -266,6 +284,45 @@ jobs:
           restore-keys: |
             kout-${{ matrix.variant }}-
 
+      - name: Patch GPT oppo->oplus rename (stock parity)
+        run: |
+          cd k419
+          python3 - <<'PYEOF'
+          import io
+          p = 'block/partitions/efi.c'
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          if 'OPPO_RENAME_GPT' in s:
+              print('rename patch already applied')
+              raise SystemExit(0)
+          anchor = '\t\tstate->parts[i + 1].has_info = true;\n'
+          if anchor not in s:
+              print('ANCHOR_MISSING: has_info')
+              raise SystemExit(1)
+          add = (
+              '\t\t/* OPPO_RENAME_GPT: oppo* -> oplus* alias, stock kernel parity */\n'
+              '\t\t{\n'
+              '\t\t\tstatic const char *const oppo_rn[] = {\n'
+              '\t\t\t\t"oppo_sec", "oppodycnvbk", "oppostanvbk",\n'
+              '\t\t\t\t"opporeserve1", "opporeserve2",\n'
+              '\t\t\t\t"opporeserve4", "opporeserve5",\n'
+              '\t\t\t};\n'
+              '\t\t\tint _k;\n'
+              '\t\t\tfor (_k = 0; _k < ARRAY_SIZE(oppo_rn); _k++) {\n'
+              '\t\t\t\tif (!strncmp(info->volname, oppo_rn[_k], strlen(oppo_rn[_k]))) {\n'
+              '\t\t\t\t\tchar _nn[ARRAY_SIZE(info->volname)];\n'
+              '\t\t\t\t\tscnprintf(_nn, sizeof(_nn), "oplus%s", oppo_rn[_k] + 4);\n'
+              '\t\t\t\t\tprintk(KERN_INFO "rename partition name: %s->%s\n", info->volname, _nn);\n'
+              '\t\t\t\t\tstrlcpy(info->volname, _nn, sizeof(info->volname));\n'
+              '\t\t\t\t\tbreak;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+          )
+          s = s.replace(anchor, add + anchor, 1)
+          io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+          print('oppo->oplus rename patch applied')
+          PYEOF
+          grep -n "OPPO_RENAME_GPT" block/partitions/efi.c
       - name: Configure
         run: |
           cd k419
