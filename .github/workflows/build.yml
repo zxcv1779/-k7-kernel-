@@ -372,12 +372,12 @@ jobs:
           ps = io.open(pc, encoding='utf-8', errors='surrogateescape').read()
           if 'attach_page_private' not in ps:
               blk = ('\n#include <linux/pagemap.h>\n'
-                     '#if LINUX_VERSION_CODE < KERNEL_VERSION(5,6,0)\n'
+                     '/* 4.19 lacks page_private helpers, define them here */\n'
                      'static inline void attach_page_private(struct page *page, void *data)\n'
                      '{\n\tget_page(page);\n\tset_page_private(page, (unsigned long)data);\n\tSetPagePrivate(page);\n}\n'
                      'static inline void *detach_page_private(struct page *page)\n'
                      '{\n\tvoid *data = (void *)page_private(page);\n\tif (!PagePrivate(page))\n\t\treturn NULL;\n\tClearPagePrivate(page);\n\tset_page_private(page, 0);\n\tput_page(page);\n\treturn data;\n}\n'
-                     '#endif\n')
+                     '')
               i = ps.rfind('#endif')
               ps = ps[:i] + blk + ps[i:]
               io.open(pc, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(ps)
