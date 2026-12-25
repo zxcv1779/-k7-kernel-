@@ -13,8 +13,7 @@ on init
     # OPPO: recovery 下也要 ffs.fastboot 功能节点
     mkdir /config/usb_gadget/g1/functions/ffs.fastboot
 
-    # ---- Skyward: 套用上次选择的深浅色主题（主题在 ramdisk /twres/skyward）----
-    exec - root root -- /sbin/sk-theme.sh
+    # ---- Skyward: 2026-12-26 起不再调用 sk-theme.sh（改用 TWRP 自带主题）----
 
     # ---- Skyward: WLAN —— 模块随 ramdisk 放在 /vendor/lib/modules，按依赖顺序加载 ----
     # CNSS 顺序错了会出现“有 wlan0 但扫不到 AP”，务必保持下面顺序
