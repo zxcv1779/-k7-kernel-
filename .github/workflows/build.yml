@@ -123,6 +123,16 @@ jobs:
           fi
           ls -l "$DP"
           test -f "$DP/Image" || { echo "::error::prebuilt/Image 缺失"; exit 1; }
+
+          # dtb.img（header_v2 必需，10,552,865 字节）超过网页稳定上传体积，
+          # 拆成 dtb.part1..3 存放在 dt-overlay，这里拼回去并校验字节数。
+          if [ -f twrp/device/oppo/PCLM50/dtb.part1 ]; then
+            cat twrp/device/oppo/PCLM50/dtb.part{1,2,3} > twrp/device/oppo/PCLM50/dtb.img
+            SZ=$(stat -c %s twrp/device/oppo/PCLM50/dtb.img)
+            echo "组装 dtb.img = $SZ 字节"
+            [ "$SZ" = "10552865" ] || { echo "::error::dtb.img 尺寸不符（$SZ）"; exit 1; }
+            head -c 4 twrp/device/oppo/PCLM50/dtb.img | xxd
+          fi
           echo "--- 主题 ---"; ls twrp/device/oppo/PCLM50/theme/dark twrp/device/oppo/PCLM50/theme/light | head -40
 
       - name: 编译 recoveryimage
