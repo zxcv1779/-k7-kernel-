@@ -91,7 +91,10 @@ BOARD_USES_SYSTEM_AS_ROOT            := true
 TARGET_USERIMAGES_USE_EXT4           := true
 TARGET_USERIMAGES_USE_F2FS           := true
 TARGET_USES_MKE2FS                   := true
-BOARD_AVB_ENABLE                     := true
+# AVB 关掉：这是 non-A/B 设备，BOARD_AVB_ENABLE:=true 时 Makefile 会强制要求
+# BOARD_AVB_RECOVERY_KEY_PATH / _ALGORITHM，而 K7 BL 已解锁、走 fastboot 直接刷，
+# 不需要 vbmeta 签名链（否则还会要求 system/vendor 各分区的 AVB key）
+BOARD_AVB_ENABLE                     := false
 BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := true
 
 # ---------------------------------------------------------------- Recovery 基础
