@@ -38,18 +38,16 @@ jobs:
           git config --global --add safe.directory '*'
           df -h "$GITHUB_WORKSPACE"
 
-      # 源码缓存能把第二次起的编译压到 ~15 分钟；单个仓库缓存上限 10 GB，
-      # 超了会失败但不影响编译，所以 continue-on-error
-      - name: 缓存 TWRP 源码
+      # 固定 key：不再随 device/** 变化而失效，第二次起直接命中，省掉 ~10 分钟 sync
+      # 只缓存 .repo（out 目录会让总大小超过 GitHub 10 GB 缓存上限，导致整体缓存失败）
+      - name: 缓存 TWRP 源码（固定 key 复用）
         continue-on-error: true
         uses: actions/cache@v4
         with:
-          path: |
-            twrp/.repo
-            twrp/out
-          key: twrp-12.1-${{ hashFiles('device/**') }}
+          path: twrp/.repo
+          key: twrp-12.1-repo-v1
           restore-keys: |
-            twrp-12.1-
+            twrp-12.1-repo-
 
       - name: 同步 twrp-12.1 minimal manifest
         run: |
@@ -59,8 +57,9 @@ jobs:
               -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
               -b twrp-12.1
           fi
-          repo sync -j$(nproc) --force-sync --no-clone-bundle --no-tags \
-            || repo sync -j$(nproc) --force-sync --no-clone-bundle --no-tags
+          # -c 只取当前分支 + optimized-fetch：比默认全部分支快一倍以上
+          repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune \
+            || repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags
           du -sh .repo
 
       - name: 找设备树
@@ -91,6 +90,11 @@ jobs:
           mkdir -p twrp/device/oppo/PCLM50
           rsync -a "$SRC"/ twrp/device/oppo/PCLM50/
           DP=twrp/device/oppo/PCLM50/prebuilt
+          # dt-overlay/：只放"要覆盖 zip 里同名文件"的小改件，改一个文件不用重传 16 MB 的 zip
+          if [ -d dt-overlay ]; then
+            echo "--- 应用 dt-overlay ---"; find dt-overlay -type f
+            rsync -a dt-overlay/ twrp/device/oppo/PCLM50/
+          fi
           # 网页上传时内核走 Image.gz（40 MB 的 Image 超过 GitHub 单文件 25 MB 限制）
           if [ ! -f "$DP/Image" ] && [ -f "$DP/Image.gz" ]; then
             gunzip -c "$DP/Image.gz" > "$DP/Image"
