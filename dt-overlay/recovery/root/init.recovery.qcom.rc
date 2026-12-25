@@ -1,0 +1,65 @@
+# Copyright (c) 2017-2018,2020 The Linux Foundation. All rights reserved.
+#
+# Skyward-Recovery · OPPO K7 / PCLM50
+# 本文件 = 官方 recovery.img 里的 init.recovery.qcom.rc（原样保留 OPPO 的 USB configfs /
+# bootdevice 符号链接部分，删掉就会没有 adb、没有 fastboot gadget）
+#         + Skyward 自己的三段扩展（主题选择 / WLAN 模块顺序 / wifid 服务）。
+# 官方原文对照：build/fw/stockcfg/init.recovery.qcom.rc
+#
+
+on init
+    write /sys/class/backlight/panel0-backlight/brightness 200
+    setprop sys.usb.configfs 1
+    # OPPO: recovery 下也要 ffs.fastboot 功能节点
+    mkdir /config/usb_gadget/g1/functions/ffs.fastboot
+
+    # ---- Skyward: 套用上次选择的深浅色主题（主题在 ramdisk /twres/skyward）----
+    exec - root root -- /sbin/sk-theme.sh
+
+    # ---- Skyward: WLAN —— 模块随 ramdisk 放在 /vendor/lib/modules，按依赖顺序加载 ----
+    # CNSS 顺序错了会出现“有 wlan0 但扫不到 AP”，务必保持下面顺序
+    insmod /vendor/lib/modules/cfg80211.ko
+    insmod /vendor/lib/modules/mac80211.ko
+    insmod /vendor/lib/modules/rfkill.ko
+    insmod /vendor/lib/modules/cnss_prealloc.ko
+    insmod /vendor/lib/modules/cnss_utils.ko
+    insmod /vendor/lib/modules/cnss_nl.ko
+    insmod /vendor/lib/modules/wlan_firmware_service.ko
+    insmod /vendor/lib/modules/cnss2.ko
+    insmod /vendor/lib/modules/qca_cld3_wlan.ko
+
+on property:ro.boot.usbcontroller=*
+    setprop sys.usb.controller ${ro.boot.usbcontroller}
+
+on fs
+    wait /dev/block/platform/soc/${ro.boot.bootdevice}
+    symlink /dev/block/platform/soc/${ro.boot.bootdevice} /dev/block/bootdevice
+
+on property:ro.boot.usbconfigfs=false
+   setprop sys.usb.configfs 0
+
+on property:ro.boot.recover_usb=*
+    write /sys/bus/platform/devices/a600000.ssusb/mode "peripheral"
+
+on property:sys.usb.ffs.ready=1
+    mkdir /config/usb_gadget/g1/configs/b.1 0777 shell shell
+    symlink /config/usb_gadget/g1/configs/b.1 /config/usb_gadget/g1/os_desc/b.1
+    mkdir /config/usb_gadget/g1/configs/b.1/strings/0x409 0770 shell shell
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+    write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+
+on post-fs
+    mkdir /persist/skyward 0770 system system
+    write /proc/sys/kernel/panic 0
+    # ---- Skyward: FBE 解密前置 —— 补 manifest_sm7150.xml（详见 /sbin/sk-vintf.sh 注释）----
+    # 必须在 recovery 进程起来之前完成：post-fs 早于 boot(启动 recovery service)
+    # 用 sh 显式调用，避免 PRODUCT_COPY_FILES 拷进来的脚本丢可执行位
+    exec - root root -- /system/bin/sh /sbin/sk-vintf.sh
+
+service sk-wifid /sbin/sk-wifi auto
+    class late_start
+    user root
+    group root net_admin wifi
+    oneshot
+    disabled
