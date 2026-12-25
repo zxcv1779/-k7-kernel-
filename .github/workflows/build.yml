@@ -1,5 +1,6 @@
 name: Build Skyward-Recovery (PCLM50)
 
+# rev: avb-off + dtbo-off（v3，2026-12-25）
 # 触发方式：① 网页 Actions → 本工作流 → Run workflow；② 推送到 device/** 时自动跑
 on:
   workflow_dispatch:
