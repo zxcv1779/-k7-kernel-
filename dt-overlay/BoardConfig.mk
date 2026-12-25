@@ -54,7 +54,12 @@ BOARD_KERNEL_CMDLINE := console=ttyMSM0,115200,n8 earlycon=msm_geni_serial,0x888
     swiotlb=2048 cgroup.memory=nokmem,nosocket loop.max_part=7 kpti=off buildvariant=user
 
 # dtbo 是独立分区（dtbo.img 24 MiB），不打进 boot/recovery
-BOARD_KERNEL_SEPARATED_DTBO := true
+# SEPARATED_DTBO 必须为 false：为 true 时 AOSP 认为 dtbo 由内核源码里的 dtbo 目标编出来，
+# recovery.img 会去依赖 out/.../obj/DTBO_OBJ/arch/arm64/boot/dtbo.img，而我们用的是
+# 官方 prebuilt Image（DT 已 append 在 Image 里，header_v2），没有 dtbo 编译产物 →
+# ninja 直接报 "missing and no known rule to make it"。
+# 设备上 dtbo 分区保持官方原样即可，刷 recovery 不动它。
+BOARD_KERNEL_SEPARATED_DTBO := false
 BOARD_INCLUDE_RECOVERY_DTBO := false
 
 # ---------------------------------------------------------------- 分区（固件实测）
