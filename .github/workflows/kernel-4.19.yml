@@ -1,0 +1,515 @@
+name: Build K7 SukiSU Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: clang12-stockcfg
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: "-d KSU"
+            sukisu: ""
+            cfgextra: ""
+            cfgfile: "k7-stock.config"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-stockcfg-sukisu
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: "-d KSU"
+            sukisu: "1"
+            cfgextra: "-e KSU"
+            cfgfile: "k7-stock.config"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+          - variant: clang12-stockcfg-sukisu-lld
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: "-d KSU"
+            sukisu: "1"
+            cfgextra: "-e KSU"
+            cfgfile: "k7-stock.config"
+            ldtok: "LD=ld.lld-12"
+          - variant: clang12-stockcfg-ksu
+            cc: "clang-12 --target=aarch64-linux-gnu -B/opt/xtools/"
+            triple: aarch64-linux-gnu
+            ksuflag: "-d KSU"
+            sukisu: ""
+            cfgextra: "-e KSU"
+            cfgfile: "k7-stock.config"
+            ldtok: "LD=aarch64-linux-gnu-ld"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-12 lld-12 gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            cpio bc flex bison libelf-dev libssl-dev device-tree-compiler
+
+      - name: Clone OPPO kernel (reno5-r-c)
+        run: |
+          git clone --depth 1 -b reno5-r-c https://github.com/oppo-source/kernel_msm-4.19.git k419
+          pwd; ls -la
+          cp -v k7-stock.config k419/k7-stock.config
+          wc -l k419/k7-stock.config
+
+      - name: Clone KernelSU v3.3.2 (latest release)
+        if: matrix.sukisu != '1'
+        run: |
+          git clone --depth 1 -b v3.3.2 https://github.com/tiann/KernelSU.git k419/KernelSU
+          rm -rf k419/KernelSU/.git
+          echo "--- KernelSU tree ---"
+          ls k419/KernelSU/kernel
+          grep -n "config KSU" -A 8 k419/KernelSU/kernel/Kconfig | head -40
+
+
+      - name: Clone KernelSU v0.9.5 (4.19 SELinux reference)
+        if: matrix.sukisu != '1'
+        run: |
+          git clone --depth 1 -b v0.9.5 https://github.com/tiann/KernelSU.git k419/KernelSU095
+          rm -rf k419/KernelSU095/.git
+          ls k419/KernelSU095/kernel/selinux
+
+      - name: Apply K7 patch
+        run: |
+          echo 'ZGlmZiAtLWdpdCBhL2FyY2gvYXJtNjQvY29uZmlncy92ZW5kb3IvbGl0by1wZXJmX2RlZmNvbmZpZyBiL2FyY2gvYXJtNjQvY29uZmlncy92ZW5kb3IvbGl0by1wZXJmX2RlZmNvbmZpZwppbmRleCAzNzU1NWRiYjYuLjQ3ZDIzZDljYyAxMDA2NDQKLS0tIGEvYXJjaC9hcm02NC9jb25maWdzL3ZlbmRvci9saXRvLXBlcmZfZGVmY29uZmlnCisrKyBiL2FyY2gvYXJtNjQvY29uZmlncy92ZW5kb3IvbGl0by1wZXJmX2RlZmNvbmZpZwpAQCAtNzc2LDMgKzc3NiwxMCBAQCBDT05GSUdfQ09SRVNJR0hUX0hXRVZFTlQ9eQogQ09ORklHX0NPUkVTSUdIVF9EVU1NWT15CiBDT05GSUdfQ09SRVNJR0hUX1JFTU9URV9FVE09eQogQ09ORklHX0NPUkVTSUdIVF9UR1U9eQorQ09ORklHX0tQUk9CRVM9eQorQ09ORklHX0tSRVRQUk9CRVM9eQorQ09ORklHX0tQUk9CRV9FVkVOVFM9eQorQ09ORklHX0hBVkVfU1lTQ0FMTF9UUkFDRVBPSU5UUz15CitDT05GSUdfS1NVPXkKK0NPTkZJR19LQUxMU1lNUz15CitDT05GSUdfS1NVX01BTlVBTF9TVT15CmRpZmYgLS1naXQgYS9hcmNoL2FybTY0L2tlcm5lbC9yb290Z3VhcmQvb3BsdXNfZ3VhcmRfZ2VuZXJhbC5jIGIvYXJjaC9hcm02NC9rZXJuZWwvcm9vdGd1YXJkL29wbHVzX2d1YXJkX2dlbmVyYWwuYwppbmRleCA1OTg3MThkYzAuLjE4N2YyNDQ1NSAxMDA3NTUKLS0tIGEvYXJjaC9hcm02NC9rZXJuZWwvcm9vdGd1YXJkL29wbHVzX2d1YXJkX2dlbmVyYWwuYworKysgYi9hcmNoL2FybTY0L2tlcm5lbC9yb290Z3VhcmQvb3BsdXNfZ3VhcmRfZ2VuZXJhbC5jCkBAIC04Myw3ICs4Myw3IEBAIHN0YXRpYyBpbnQgX19pbml0IGJvb3Rfc3RhdGVfaW5pdCh2b2lkKQogCXJldHVybiAwOw0KIH0NCiANCi1zdGF0aWMgdm9pZCBfX2V4aXQgYm9vdF9zdGF0ZV9leGl0KCkNCitzdGF0aWMgdm9pZCBfX2V4aXQgYm9vdF9zdGF0ZV9leGl0KHZvaWQpDQogew0KIAlyZXR1cm4gOw0KIH0NCmRpZmYgLS1naXQgYS9kcml2ZXJzL0tjb25maWcgYi9kcml2ZXJzL0tjb25maWcKaW5kZXggYmIxZDQyYjVjLi5lNjIxZDIwZDcgMTAwNzU1Ci0tLSBhL2RyaXZlcnMvS2NvbmZpZworKysgYi9kcml2ZXJzL0tjb25maWcKQEAgLTIzNiw0ICsyMzYsNSBAQCBzb3VyY2UgImRyaXZlcnMvZW5lcmd5X21vZGVsL0tjb25maWciCiAjQWRkIGZvciB0aGUga2VybmVsIE1hY3JvIGZvciBOWFAgUE41NTcgTkZDIGtlcm5lbAogc291cmNlICJkcml2ZXJzL25mYy9wbjU1My1pMmMvS2NvbmZpZyIKICNlbmRpZiAvKk9QTFVTX05GQ19CUklOR1VQKi8KK3NvdXJjZSAiZHJpdmVycy9rZXJuZWxzdS9LY29uZmlnIgogZW5kbWVudQpkaWZmIC0tZ2l0IGEvZHJpdmVycy9NYWtlZmlsZSBiL2RyaXZlcnMvTWFrZWZpbGUKaW5kZXggMDRiYWM0ODc5Li4yNWY2NDgzN2YgMTAwNzU1Ci0tLSBhL2RyaXZlcnMvTWFrZWZpbGUKKysrIGIvZHJpdmVycy9NYWtlZmlsZQpAQCAtMTk2LDMgKzE5Niw1IEBAIG9iai0kKENPTkZJR19VTklTWVNfVklTT1JCVVMpCSs9IHZpc29yYnVzLwogb2JqLSQoQ09ORklHX1NJT1gpCQkrPSBzaW94Lwogb2JqLSQoQ09ORklHX0dOU1MpCQkrPSBnbnNzLwogb2JqLSQoQ09ORklHX1NFTlNPUlNfU1NDKQkrPSBzZW5zb3JzLworCitvYmotJChDT05GSUdfS1NVKSArPSBrZXJuZWxzdS8KZGlmZiAtLWdpdCBhL2RyaXZlcnMvaW5wdXQvb3Bwb19zZWN1cmVfY29tbW9uL29wcG9fc2VjdXJlX2NvbW1vbi9NYWtlZmlsZSBiL2RyaXZlcnMvaW5wdXQvb3Bwb19zZWN1cmVfY29tbW9uL29wcG9fc2VjdXJlX2NvbW1vbi9NYWtlZmlsZQppbmRleCA0ZGVmZWMwZWIuLjdhNDJjN2JhNiAxMDA3NTUKLS0tIGEvZHJpdmVycy9pbnB1dC9vcHBvX3NlY3VyZV9jb21tb24vb3Bwb19zZWN1cmVfY29tbW9uL01ha2VmaWxlCisrKyBiL2RyaXZlcnMvaW5wdXQvb3Bwb19zZWN1cmVfY29tbW9uL29wcG9fc2VjdXJlX2NvbW1vbi9NYWtlZmlsZQpAQCAtNzYsMyArNzYsNCBAQCBjY2ZsYWdzLXkgKz0gJChERUZTX1BMQVRGT1JNKQogb2JqLXkgICAgICs9ICBvcHBvX3NlY3VyZV9jb21tb24ubwogZW5kaWYKIAorY2NmbGFncy15ICs9IC1JJChzcmN0cmVlKS9pbmNsdWRlL2xpbnV4CmRpZmYgLS1naXQgYS9kcml2ZXJzL2lucHV0L29wcG9fc2VjdXJlX2NvbW1vbi9vcHBvX3NlY3VyZV9jb21tb24vb3Bwb19zZWN1cmVfY29tbW9uLmMgYi9kcml2ZXJzL2lucHV0L29wcG9fc2VjdXJlX2NvbW1vbi9vcHBvX3NlY3VyZV9jb21tb24vb3Bwb19zZWN1cmVfY29tbW9uLmMKaW5kZXggYjA2ZDRkMTlkLi5lM2YzNWYwYTEgMTAwNzU1Ci0tLSBhL2RyaXZlcnMvaW5wdXQvb3Bwb19zZWN1cmVfY29tbW9uL29wcG9fc2VjdXJlX2NvbW1vbi9vcHBvX3NlY3VyZV9jb21tb24uYworKysgYi9kcml2ZXJzL2lucHV0L29wcG9fc2VjdXJlX2NvbW1vbi9vcHBvX3NlY3VyZV9jb21tb24vb3Bwb19zZWN1cmVfY29tbW9uLmMKQEAgLTEsMyArMSw0IEBACisjaW5jbHVkZSA8bGludXgvdWFjY2Vzcy5oPgogLy8gU1BEWC1MaWNlbnNlLUlkZW50aWZpZXI6IEdQTC0yLjAtb25seQogLyoKICAqIENvcHlyaWdodCAoQykgMjAxOC0yMDIwIE9wbHVzLiBBbGwgcmlnaHRzIHJlc2VydmVkLgpAQCAtMTgsNyArMTksNyBAQAogfHwgQ09ORklHX09QUE9fQlNQX1NFQ0NPTV9QTEFURk9STSA9PSA3MjUwIHx8IENPTkZJR19PUFBPX0JTUF9TRUNDT01fUExBVEZPUk0gPT0gODI1MCB8fCBDT05GSUdfT1BQT19CU1BfU0VDQ09NX1BMQVRGT1JNID09IDcxMjUKICNpbmNsdWRlIDxsaW51eC9zb2MvcWNvbS9zbWVtLmg+CiAjZWxzZQotI2luY2x1ZGUgPHNvYy9xY29tL3NtZW0uaD4KKy8qIHJlbW92ZWQgZHVwbGljYXRlICovCiAjZW5kaWYKIAogI2luY2x1ZGUgPGxpbnV4L3NsYWIuaD4KZGlmZiAtLWdpdCBhL2luY2x1ZGUvbGludXgvcmVzbWFwX2FjY291bnQuaCBiL2luY2x1ZGUvbGludXgvcmVzbWFwX2FjY291bnQuaAppbmRleCA5MTE2YmE3NDMuLjk2ZjExOWVjYyAxMDA3NTUKLS0tIGEvaW5jbHVkZS9saW51eC9yZXNtYXBfYWNjb3VudC5oCisrKyBiL2luY2x1ZGUvbGludXgvcmVzbWFwX2FjY291bnQuaApAQCAtMTQxLDkgKzE0MSwxMCBAQCBleHRlcm4gdW5zaWduZWQgbG9uZyBzdm1fb29tX2ppZmZpZXM7CiBleHRlcm4gaW50IHJsaW1pdF9zdm1fbG9nOwogCiBleHRlcm4gdm9pZCBpbml0X3Jlc2VydmVfbW0oc3RydWN0IG1tX3N0cnVjdCogbW0pOwotZXh0ZXJuIGlubGluZSB1bnNpZ25lZCBsb25nIHZtX21tYXBfcGdvZmZfd2l0aF9jaGVjayhzdHJ1Y3QgZmlsZSAqZmlsZSwKK2V4dGVybiB1bnNpZ25lZCBsb25nIHZtX21tYXBfcGdvZmZfd2l0aF9jaGVjayhzdHJ1Y3QgZmlsZSAqZmlsZSwKIAkJdW5zaWduZWQgbG9uZyBhZGRyLCB1bnNpZ25lZCBsb25nIGxlbiwgdW5zaWduZWQgbG9uZyBwcm90LAogCQl1bnNpZ25lZCBsb25nIGZsYWdzLCB1bnNpZ25lZCBsb25nIHBnb2ZmKTsKKwogZXh0ZXJuIHZvaWQgZXhpdF9yZXNlcnZlZF9tbWFwKHN0cnVjdCBtbV9zdHJ1Y3QgKm1tKTsKIGV4dGVybiBpbnQgZHVwX3Jlc2VydmVkX21tYXAoc3RydWN0IG1tX3N0cnVjdCAqbW0sIHN0cnVjdCBtbV9zdHJ1Y3QgKm9sZG1tLCBzdHJ1Y3Qga21lbV9jYWNoZSAqdm1fYXJlYV9jYWNoZXApOwogZXh0ZXJuIGludCByZXNlcnZlZF9hcmVhX2NoZWNraW5nKHN0cnVjdCBtbV9zdHJ1Y3QgKm1tLCB1bnNpZ25lZCBsb25nICp2bV9mbGFncywgdW5zaWduZWQgbG9uZyBmbGFncywgdW5zaWduZWQgbG9uZyBhZGRyLCB1bnNpZ25lZCBsb25nIGxlbik7CmRpZmYgLS1naXQgYS9tbS9yZXNtYXBfYWNjb3VudC5jIGIvbW0vcmVzbWFwX2FjY291bnQuYwppbmRleCBhODk1ZjBjNzguLjg0ZWI4NTg4MiAxMDA3NTUKLS0tIGEvbW0vcmVzbWFwX2FjY291bnQuYworKysgYi9tbS9yZXNtYXBfYWNjb3VudC5jCkBAIC0xMDEsNyArMTAxLDcgQEAgc3RhdGljIHN0cnVjdCB2bV9hcmVhX3N0cnVjdCAqcmVtb3ZlX3ZtYShzdHJ1Y3Qgdm1fYXJlYV9zdHJ1Y3QgKnZtYSkKICNlbHNlCiAjZGVmaW5lIFZNX1JFU0VSVkVEX1NJWkUgU1pfMTI4TQogI2VuZGlmCi1zdGF0aWMgaW5saW5lIHVuc2lnbmVkIGxvbmcgdm1fbW1hcF9wZ29mZl93aXRoX2NoZWNrKHN0cnVjdCBmaWxlICpmaWxlLAordW5zaWduZWQgbG9uZyB2bV9tbWFwX3Bnb2ZmX3dpdGhfY2hlY2soc3RydWN0IGZpbGUgKmZpbGUsCiAJCXVuc2lnbmVkIGxvbmcgYWRkciwgdW5zaWduZWQgbG9uZyBsZW4sIHVuc2lnbmVkIGxvbmcgcHJvdCwKIAkJdW5zaWduZWQgbG9uZyBmbGFncywgdW5zaWduZWQgbG9uZyBwZ29mZikKIHsKZGlmZiAtLWdpdCBhL3NjcmlwdHMvZ2NjLXdyYXBwZXIucHkgYi9zY3JpcHRzL2djYy13cmFwcGVyLnB5CmluZGV4IDQwZGM5ZmI5My4uYWY1MzY1MzUwIDEwMDc1NQotLS0gYS9zY3JpcHRzL2djYy13cmFwcGVyLnB5CisrKyBiL3NjcmlwdHMvZ2NjLXdyYXBwZXIucHkKQEAgLTMxLDcgKzMxLDcgQEAgZGVmIGludGVycHJldF93YXJuaW5nKGxpbmUpOgogICAgIGxpbmUgPSBsaW5lLnJzdHJpcCgnXG4nKQogICAgIG0gPSB3YXJuaW5nX3JlLm1hdGNoKGxpbmUpCiAgICAgaWYgbSBhbmQgbS5ncm91cCgyKSBub3QgaW4gYWxsb3dlZF93YXJuaW5nczoKLSAgICAgICAgcHJpbnQgImVycm9yLCBmb3JiaWRkZW4gd2FybmluZzoiLCBtLmdyb3VwKDIpCisgICAgICAgIHByaW50KCJlcnJvciwgZm9yYmlkZGVuIHdhcm5pbmc6IiwgbS5ncm91cCgyKSkKIAogICAgICAgICAjIElmIHRoZXJlIGlzIGEgd2FybmluZywgcmVtb3ZlIGFueSBvYmplY3QgaWYgaXQgZXhpc3RzLgogICAgICAgICBpZiBvZmlsZToKQEAgLTU2LDE3ICs1NiwxNyBAQCBkZWYgcnVuX2djYygpOgogICAgIHRyeToKICAgICAgICAgcHJvYyA9IHN1YnByb2Nlc3MuUG9wZW4oYXJncywgc3RkZXJyPXN1YnByb2Nlc3MuUElQRSkKICAgICAgICAgZm9yIGxpbmUgaW4gcHJvYy5zdGRlcnI6Ci0gICAgICAgICAgICBwcmludCBsaW5lLAorICAgICAgICAgICAgcHJpbnQobGluZSwpCiAgICAgICAgICAgICBpbnRlcnByZXRfd2FybmluZyhsaW5lKQogCiAgICAgICAgIHJlc3VsdCA9IHByb2Mud2FpdCgpCiAgICAgZXhjZXB0IE9TRXJyb3IgYXMgZToKICAgICAgICAgcmVzdWx0ID0gZS5lcnJubwogICAgICAgICBpZiByZXN1bHQgPT0gZXJybm8uRU5PRU5UOgotICAgICAgICAgICAgcHJpbnQgYXJnc1swXSArICc6JyxlLnN0cmVycm9yCi0gICAgICAgICAgICBwcmludCAnSXMgeW91ciBQQVRIIHNldCBjb3JyZWN0bHk/JworICAgICAgICAgICAgcHJpbnQoYXJnc1swXSArICc6JyxlLnN0cmVycm9yKQorICAgICAgICAgICAgcHJpbnQoJ0lzIHlvdXIgUEFUSCBzZXQgY29ycmVjdGx5PycpCiAgICAgICAgIGVsc2U6Ci0gICAgICAgICAgICBwcmludCAnICcuam9pbihhcmdzKSwgc3RyKGUpCisgICAgICAgICAgICBwcmludCgnICcuam9pbihhcmdzKSwgc3RyKGUpKQogCiAgICAgcmV0dXJuIHJlc3VsdAogCmRpZmYgLS1naXQgYS90ZWNocGFjay9jYW1lcmEvZHJpdmVycy9jYW1fc2Vuc29yX21vZHVsZS9vcGx1cy9jYW1fb2lzL29uc2VtaV9mdy9MQzg5ODEyNC9NYWtlZmlsZSBiL3RlY2hwYWNrL2NhbWVyYS9kcml2ZXJzL2NhbV9zZW5zb3JfbW9kdWxlL29wbHVzL2NhbV9vaXMvb25zZW1pX2Z3L0xDODk4MTI0L01ha2VmaWxlCmluZGV4IDZlMGY4NjI1MS4uNzBmYjlmOWRlIDEwMDc1NQotLS0gYS90ZWNocGFjay9jYW1lcmEvZHJpdmVycy9jYW1fc2Vuc29yX21vZHVsZS9vcGx1cy9jYW1fb2lzL29uc2VtaV9mdy9MQzg5ODEyNC9NYWtlZmlsZQorKysgYi90ZWNocGFjay9jYW1lcmEvZHJpdmVycy9jYW1fc2Vuc29yX21vZHVsZS9vcGx1cy9jYW1fb2lzL29uc2VtaV9mdy9MQzg5ODEyNC9NYWtlZmlsZQpAQCAtMSwzICsxLDQgQEAKK0tCVUlMRF9DRkxBR1MgOj0gJChmaWx0ZXItb3V0IC1tZ2VuZXJhbC1yZWdzLW9ubHksJChLQlVJTERfQ0ZMQUdTKSkKICMgU1BEWC1MaWNlbnNlLUlkZW50aWZpZXI6IEdQTC0yLjAtb25seQogCiBjY2ZsYWdzLXkgKz0gLUkkKHNyY3RyZWUpL3RlY2hwYWNrL2NhbWVyYS9pbmNsdWRlL3VhcGkK' | base64 -d > /tmp/k7.patch
+          cd k419
+          git apply --stat /tmp/k7.patch
+          git apply /tmp/k7.patch
+
+      - name: Clone and integrate SukiSU builtin (4.19 non-GKI)
+        if: matrix.sukisu == '1'
+        run: |
+          git clone --depth 1 -b builtin https://github.com/SukiSU-Ultra/SukiSU-Ultra.git k419/SukiSU
+          rm -rf k419/SukiSU/.git
+          cd k419
+          ln -sfn ../SukiSU/kernel drivers/kernelsu
+          ls drivers/kernelsu/Makefile drivers/kernelsu/Kconfig || (echo SUKISU_SRC_MISSING && exit 1)
+          echo "--- SukiSU kernel_compat ---"
+          grep -n "path_mount\|path_umount\|selinux_cred" drivers/kernelsu/kernel_compat.c drivers/kernelsu/kernel_compat.h | head -12
+          # 4.19 没有 linux/static_call.h（5.10 才有），builtin 分支只是 include 了它，没有实际调用
+          python3 - <<'PYEOF'
+          import io
+          p = 'drivers/kernelsu/kernel_includes.h'
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          old = '#include <linux/static_call.h>'
+          if '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif' in s:
+              print('static_call already guarded')
+          elif old in s:
+              s = s.replace(old,
+                  '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n'
+                  '#include <linux/static_call.h>\n'
+                  '#endif', 1)
+              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('guarded static_call include for < 5.10')
+          else:
+              print('WARN: static_call include not found')
+          PYEOF
+          # KPM: 4.19 的 access_ok 是三参 (type, addr, size)，kpm.c 用的是 5.x 两参写法
+          python3 - <<'PYEOF'
+          import io, os
+          p = 'drivers/kernelsu/extension/kpm/kpm.c'
+          if not os.path.exists(p):
+              print('WARN: kpm.c missing')
+              raise SystemExit(0)
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          if 'ksu419_access_ok' in s:
+              print('kpm access_ok already patched')
+              raise SystemExit(0)
+          s = s.replace('access_ok(', 'ksu419_access_ok(')
+          hdr = (
+              '/* KSU419_ACCESSOK: 4.19 access_ok(type, addr, size) */\n'
+              '#include <linux/version.h>\n'
+              '#include <linux/uaccess.h>\n'
+              '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)\n'
+              '#define ksu419_access_ok(addr, size) access_ok(VERIFY_WRITE, (addr), (size))\n'
+              '#else\n'
+              '#define ksu419_access_ok(addr, size) access_ok((addr), (size))\n'
+              '#endif\n'
+          )
+          io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(hdr + s)
+          print('kpm access_ok compat applied')
+          PYEOF
+          grep -n 'ksu419_access_ok' drivers/kernelsu/extension/kpm/kpm.c | head -5
+          head -10 drivers/kernelsu/Makefile
+
+      - name: Integrate KernelSU into tree
+        if: matrix.sukisu != '1'
+        run: |
+          cd k419
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          ls drivers/kernelsu/Kconfig drivers/kernelsu/Kbuild || (echo KSU_SRC_MISSING && exit 1)
+
+      - name: KernelSU 4.19 compat patch
+        if: matrix.sukisu != '1'
+        run: |
+          cd k419
+          echo 'aW1wb3J0IG9zLCBzeXMsIHNodXRpbCwgcmUKCnJvb3QgPSBzeXMuYXJndlsxXQpyZWYgPSBzeXMuYXJndlsyXQoKZGVmIHJkKHApOgogICAgd2l0aCBvcGVuKHAsIGVuY29kaW5nPSd1dGYtOCcsIGVycm9ycz0nc3Vycm9nYXRlZXNjYXBlJykgYXMgZjogcmV0dXJuIGYucmVhZCgpCmRlZiB3cihwLCBzKToKICAgIHdpdGggb3BlbihwLCAndycsIGVuY29kaW5nPSd1dGYtOCcsIGVycm9ycz0nc3Vycm9nYXRlZXNjYXBlJykgYXMgZjogZi53cml0ZShzKQoKIyAxLiBTRUxpbnV4OiBhZG9wdCB2MC45LjUgKG5hdGl2ZSA0LjE5IHBvbGljeWRiIGFjY2VzcykKZm9yIGYgaW4gKCdydWxlcy5jJywgJ3NlcG9saWN5LmMnLCAnc2Vwb2xpY3kuaCcpOgogICAgc2h1dGlsLmNvcHlmaWxlKG9zLnBhdGguam9pbihyZWYsICdzZWxpbnV4JywgZiksIG9zLnBhdGguam9pbihyb290LCAnc2VsaW51eCcsIGYpKQogICAgcHJpbnQoJ3JlcGxhY2VkIHNlbGludXgvJXMnICUgZikKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3NlbGludXgnLCAncnVsZXMuYycpCnMgPSByZChwKQpzID0gcy5yZXBsYWNlKCcjaW5jbHVkZSAiLi4va2xvZy5oIicsICcjaW5jbHVkZSAia2xvZy5oIicpCnMgPSByZS5zdWIocideI2RlZmluZSBLRVJORUxfU1VfRE9NQUlOIC4qXG4nLCAnJywgcywgZmxhZ3M9cmUuTSkKcyA9IHJlLnN1YihyJ14jZGVmaW5lIEtFUk5FTF9TVV9GSUxFIC4qXG4nLCAnJywgcywgZmxhZ3M9cmUuTSkKcyA9IHJlLnN1YihyJ14jZGVmaW5lIEtFUk5FTF9FWEVDX1RZUEUgLipcbicsICcnLCBzLCBmbGFncz1yZS5NKQpzID0gcy5yZXBsYWNlKCdpbnQgaGFuZGxlX3NlcG9saWN5KHVuc2lnbmVkIGxvbmcgYXJnMywgdm9pZCBfX3VzZXIgKmFyZzQpXG57JywKICAgICAgICAgICAgICAnaW50IGhhbmRsZV9zZXBvbGljeSh2b2lkIF9fdXNlciAqYXJnNCwgdTY0IHVudXNlZF9sZW4pXG57XG5cdCh2b2lkKXVudXNlZF9sZW47JykKd3IocCwgcykKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3NlbGludXgnLCAnc2Vwb2xpY3kuYycpCnMgPSByZChwKQpzID0gcy5yZXBsYWNlKCcjaW5jbHVkZSAiLi4va2xvZy5oIicsICcjaW5jbHVkZSAia2xvZy5oIicpCnMgPSBzLnJlcGxhY2UoJyNpbmNsdWRlICIuLi9rZXJuZWxfY29tcGF0LmgiIC8vIEFkZCBjaGVjayBIdWF3ZWkgRGV2aWNlXG4nLCAnJykKd3IocCwgcykKCiMgMi4gZHJvcCB1bml0cyB0aGF0IG5lZWQgNS54IGtlcm5lbCBpbnRlcm5hbHMKa2IgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ0tidWlsZCcpCnMgPSByZChrYikKZm9yIGxpbmUgaW4gKCdpbmZyYS9maWxlX3dyYXBwZXIubycsICdpbmZyYS9zZWNjb21wX2NhY2hlLm8nLCAnbWFuYWdlci9wa2dfb2JzZXJ2ZXIubycsCiAgICAgICAgICAgICAnaW5mcmEvYnRmX3BhcnNlci5vJywgJ3NlbGludXgvaW5vZGUubycpOgogICAgc3JjID0gJ2tlcm5lbHN1LW9ianMgKz0gJXNcbicgJSBsaW5lCiAgICBpZiBzcmMgaW4gczoKICAgICAgICBzID0gcy5yZXBsYWNlKHNyYywgJyMgNC4xOSBkcm9wOiAlc1xuJyAlIGxpbmUpCiAgICBlbHNlOgogICAgICAgIHByaW50KCdXQVJOIGRyb3AgbWlzczogJyArIGxpbmUpCnMgKz0gJ1xuY2NmbGFncy15ICs9IC1ES1NVX0NPTVBBVF9VU0VfU0VMSU5VWF9TVEFURVxuJwpzICs9ICdjY2ZsYWdzLXkgKz0gLWluY2x1ZGUgJChLU1VfS0VSTkVMX0RJUikvaW5jbHVkZS9rc3U0MTlfY29tcGF0LmhcbicKd3Ioa2IsIHMpCgojIDMuIHNlbGludXhfaGlkZSBzdHViICg1LjQrIHNlbGludXhfc3RhdGUgaW50ZXJuYWxzKQp3cihvcy5wYXRoLmpvaW4ocm9vdCwgJ2ZlYXR1cmUnLCAnc2VsaW51eF9oaWRlLmMnKSwgJycnI2luY2x1ZGUgInNlbGludXhfaGlkZS5oIgoKLyogNC4xOTogc2VsaW51eF9oaWRlIHJlbGllcyBvbiA1LjQrIHNlbGludXhfc3RhdGUgaW50ZXJuYWxzOyBzdHViYmVkICovCnZvaWQga3N1X3NlbGludXhfaGlkZV9pbml0KCkge30Kdm9pZCBrc3Vfc2VsaW51eF9oaWRlX2V4aXQoKSB7fQp2b2lkIGtzdV9zZWxpbnV4X2hpZGVfZHJvcF9iYWNrdXBfaWZfdW51c2VkKCkge30Kdm9pZCBrc3Vfc2VsaW51eF9oaWRlX2hhbmRsZV9zZWNvbmRfc3RhZ2UoKSB7fQp2b2lkIGtzdV9zZWxpbnV4X2hpZGVfaGFuZGxlX3Bvc3RfZnNfZGF0YSgpIHt9CicnJykKCiMgNC4gY29yZS9pbml0LmMgZ3VhcmRzCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ2NvcmUvaW5pdC5jJykKcyA9IHJkKHApCnMgPSBzLnJlcGxhY2UoJyNpbmNsdWRlICJpbmZyYS9maWxlX3dyYXBwZXIuaCInLAogICAgICAgICAgICAgICcjaWYgTElOVVhfVkVSU0lPTl9DT0RFID49IEtFUk5FTF9WRVJTSU9OKDUsIDEsIDApXG4jaW5jbHVkZSAiaW5mcmEvZmlsZV93cmFwcGVyLmgiXG4jZW5kaWYnKQpzID0gcy5yZXBsYWNlKCcgICAgICAgIGtzdV9maWxlX3dyYXBwZXJfaW5pdCgpOycsCiAgICAgICAgICAgICAgJyNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPj0gS0VSTkVMX1ZFUlNJT04oNSwgMSwgMClcbiAgICAgICAga3N1X2ZpbGVfd3JhcHBlcl9pbml0KCk7XG4jZW5kaWYnKQp3cihwLCBzKQoKIyA1LiBoZWFkZXIgLyBpbmNsdWRlIGZpeGVzCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ2luZnJhL3N1X21vdW50X25zLmMnKQp3cihwLCByZChwKS5yZXBsYWNlKCcjaW5jbHVkZSA8dWFwaS9saW51eC9tb3VudC5oPicsICcjaW5jbHVkZSA8bGludXgvbW91bnQuaD4nKSkKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3N1bG9nL2V2ZW50LmMnKQp3cihwLCByZChwKS5yZXBsYWNlKCcjaW5jbHVkZSA8bGludXgvbWlubWF4Lmg+JywgJyNpbmNsdWRlIDxsaW51eC9rZXJuZWwuaD4nKSkKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3N1cGVyY2FsbC9kaXNwYXRjaC5jJykKcyA9IHJkKHApCmlmICcjaW5jbHVkZSA8bGludXgvc2NoZWQvc2lnbmFsLmg+JyBub3QgaW4gczoKICAgIHMgPSAnI2luY2x1ZGUgPGxpbnV4L3NjaGVkL3NpZ25hbC5oPlxuI2luY2x1ZGUgPGxpbnV4L2luaXRfdGFzay5oPlxuJyArIHMKd3IocCwgcykKCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3BvbGljeS9hcHBfcHJvZmlsZS5jJykKd3IocCwgcmQocCkucmVwbGFjZSgnICAgIGF0b21pY19zZXQoJmN1cnJlbnQtPnNlY2NvbXAuZmlsdGVyX2NvdW50LCAwKTsnLAogICAgICAgICAgICAgICAgICAgICcjaWYgTElOVVhfVkVSU0lPTl9DT0RFID49IEtFUk5FTF9WRVJTSU9OKDUsIDAsIDApXG4gICAgYXRvbWljX3NldCgmY3VycmVudC0+c2VjY29tcC5maWx0ZXJfY291bnQsIDApO1xuI2VuZGlmJykpCgojIDYuIGNvbXBhdCBoZWFkZXIKY29tcGF0ID0gJycnI2lmbmRlZiBfS1NVNDE5X0NPTVBBVF9ICiNkZWZpbmUgX0tTVTQxOV9DT01QQVRfSAoKI2luY2x1ZGUgPGxpbnV4L3ZlcnNpb24uaD4KCiNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig1LCAxLCAwKQoKI2luY2x1ZGUgPGxpbnV4L2tlcm5lbC5oPgojaW5jbHVkZSA8bGludXgvc2NoZWQvc2lnbmFsLmg+CiNpbmNsdWRlIDxsaW51eC9pbml0X3Rhc2suaD4KI2luY2x1ZGUgPGxpbnV4L3VhY2Nlc3MuaD4KI2luY2x1ZGUgPGxpbnV4L3N0cmluZy5oPgoKI2lmbmRlZiBmYWxsdGhyb3VnaAojZGVmaW5lIGZhbGx0aHJvdWdoIGRvIHt9IHdoaWxlICgwKQojZW5kaWYKCiNpZm5kZWYgTU9EVUxFX0lNUE9SVF9OUwojZGVmaW5lIE1PRFVMRV9JTVBPUlRfTlMobnMpCiNlbmRpZgoKI2lmbmRlZiBzdHJzY3B5X3BhZAojZGVmaW5lIHN0cnNjcHlfcGFkKGRzdCwgc3JjLCBjb3VudCkgc3Ryc2NweShkc3QsIHNyYywgY291bnQpCiNlbmRpZgoKI2lmbmRlZiBUV0FfUkVTVU1FCiNkZWZpbmUgVFdBX1JFU1VNRSB0cnVlCiNlbmRpZgoKI2lmbmRlZiBjb3B5X3RvX2tlcm5lbF9ub2ZhdWx0CiNkZWZpbmUgY29weV90b19rZXJuZWxfbm9mYXVsdChkc3QsIHNyYywgc2l6ZSkgcHJvYmVfa2VybmVsX3dyaXRlKGRzdCwgc3JjLCBzaXplKQojZW5kaWYKCiNpZm5kZWYgY29weV9mcm9tX2tlcm5lbF9ub2ZhdWx0CiNkZWZpbmUgY29weV9mcm9tX2tlcm5lbF9ub2ZhdWx0KGRzdCwgc3JjLCBzaXplKSBwcm9iZV9rZXJuZWxfcmVhZChkc3QsIHNyYywgc2l6ZSkKI2VuZGlmCgpzdGF0aWMgaW5saW5lIGxvbmcga3N1NDE5X3N0cm5jcHlfZnJvbV91c2VyX25vZmF1bHQoY2hhciAqZHN0LAoJCQkJCQkgICAgY29uc3Qgdm9pZCBfX3VzZXIgKnVuc2FmZV9hZGRyLAoJCQkJCQkgICAgbG9uZyBjb3VudCkKewoJbG9uZyByZXQ7CgoJaWYgKGNvdW50IDw9IDApCgkJcmV0dXJuIDA7CglyZXQgPSBfX2NvcHlfZnJvbV91c2VyX2luYXRvbWljKGRzdCwgdW5zYWZlX2FkZHIsIGNvdW50KTsKCXJldHVybiByZXQgPyAtRUZBVUxUIDogY291bnQ7Cn0KI2RlZmluZSBzdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0IGtzdTQxOV9zdHJuY3B5X2Zyb21fdXNlcl9ub2ZhdWx0CgpzdGF0aWMgaW5saW5lIGxvbmcga3N1NDE5X2NvcHlfdG9fdXNlcl9ub2ZhdWx0KHZvaWQgX191c2VyICpkc3QsIGNvbnN0IHZvaWQgKnNyYywgbG9uZyBjb3VudCkKewoJcmV0dXJuIF9fY29weV90b191c2VyX2luYXRvbWljKGRzdCwgc3JjLCBjb3VudCkgPyAtRUZBVUxUIDogMDsKfQojZGVmaW5lIGNvcHlfdG9fdXNlcl9ub2ZhdWx0IGtzdTQxOV9jb3B5X3RvX3VzZXJfbm9mYXVsdAoKc3RhdGljIGlubGluZSBsb25nIGtzdTQxOV9jb3B5X2Zyb21fdXNlcl9ub2ZhdWx0KHZvaWQgKmRzdCwgY29uc3Qgdm9pZCBfX3VzZXIgKnNyYywgbG9uZyBjb3VudCkKewoJcmV0dXJuIF9fY29weV9mcm9tX3VzZXJfaW5hdG9taWMoZHN0LCBzcmMsIGNvdW50KSA/IC1FRkFVTFQgOiAwOwp9CiNkZWZpbmUgY29weV9mcm9tX3VzZXJfbm9mYXVsdCBrc3U0MTlfY29weV9mcm9tX3VzZXJfbm9mYXVsdAoKI2VuZGlmIC8qIDwgNS4xICovCiNlbmRpZiAvKiBfS1NVNDE5X0NPTVBBVF9IICovCicnJwp3cihvcy5wYXRoLmpvaW4ocm9vdCwgJ2luY2x1ZGUnLCAna3N1NDE5X2NvbXBhdC5oJyksIGNvbXBhdCkKCiMgNy4gNC4xOSBjcmVkIGhlbHBlciBmb3Igc2VsaW51eC5jCnAgPSBvcy5wYXRoLmpvaW4ocm9vdCwgJ3NlbGludXgnLCAnc2VsaW51eC5jJykKcyA9IHJkKHApCmlmICcjaW5jbHVkZSAib2Jqc2VjLmgiJyBpbiBzIGFuZCAna3N1NDE5X3NlbGludXhfY3JlZCcgbm90IGluIHM6CiAgICBzID0gcy5yZXBsYWNlKCcjaW5jbHVkZSAib2Jqc2VjLmgiJywKICAgICAgICAgICAgICAgICAgJyNpbmNsdWRlICJvYmpzZWMuaCJcbicKICAgICAgICAgICAgICAgICAgJyNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig1LCAxLCAwKVxuJwogICAgICAgICAgICAgICAgICAnc3RhdGljIGlubGluZSBzdHJ1Y3QgdGFza19zZWN1cml0eV9zdHJ1Y3QgKmtzdTQxOV9zZWxpbnV4X2NyZWQoY29uc3Qgc3RydWN0IGNyZWQgKmNyZWQpXG4nCiAgICAgICAgICAgICAgICAgICd7XG4nCiAgICAgICAgICAgICAgICAgICdcdHJldHVybiAoc3RydWN0IHRhc2tfc2VjdXJpdHlfc3RydWN0ICopY3JlZC0+c2VjdXJpdHk7XG4nCiAgICAgICAgICAgICAgICAgICd9XG4nCiAgICAgICAgICAgICAgICAgICcjZGVmaW5lIHNlbGludXhfY3JlZChjKSBrc3U0MTlfc2VsaW51eF9jcmVkKGMpXG4nCiAgICAgICAgICAgICAgICAgICcjZW5kaWYnKQogICAgd3IocCwgcykKZWxzZToKICAgIHByaW50KCdXQVJOIHNlbGludXguYyBvYmpzZWMgaW5jbHVkZSBub3QgZm91bmQnKQoKIyA4LiBzdHVicyBmb3Igc3ltYm9scyBhYnNlbnQgb24gNC4xOSAobGluayBzdGFnZSkKc3R1YiA9ICcnJyNpbmNsdWRlIDxsaW51eC9rZXJuZWwuaD4KI2luY2x1ZGUgPGxpbnV4L3ZlcnNpb24uaD4KI2luY2x1ZGUgPGxpbnV4L2ZzLmg+CiNpbmNsdWRlIDxsaW51eC9zY2hlZC5oPgojaW5jbHVkZSA8bGludXgvcGF0aC5oPgojaW5jbHVkZSA8bGludXgvbW91bnQuaD4KCiNpZiBMSU5VWF9WRVJTSU9OX0NPREUgPCBLRVJORUxfVkVSU0lPTig1LCAxLCAwKQoKaW50IGtzdV9pbnN0YWxsX2ZpbGVfd3JhcHBlcihpbnQgZmQpCnsKCXJldHVybiAtRU5PU1lTOwp9CgpzdHJ1Y3Qgc2VjY29tcF9maWx0ZXI7CnZvaWQga3N1X3NlY2NvbXBfYWxsb3dfY2FjaGUoc3RydWN0IHNlY2NvbXBfZmlsdGVyICpmaWx0ZXIsIGludCBucikgeyB9CnZvaWQga3N1X3NlY2NvbXBfY2xlYXJfY2FjaGUoc3RydWN0IHNlY2NvbXBfZmlsdGVyICpmaWx0ZXIsIGludCBucikgeyB9CgppbnQgcGF0aF9tb3VudChjb25zdCBjaGFyICpkZXZfbmFtZSwgc3RydWN0IHBhdGggKnBhdGgsIGNvbnN0IGNoYXIgKnR5cGVfcGFnZSwKCSAgICAgICB1bnNpZ25lZCBsb25nIGZsYWdzLCB2b2lkICpkYXRhX3BhZ2UpCnsKCXJldHVybiAtRU5PU1lTOwp9CgppbnQgcGF0aF91bW91bnQoc3RydWN0IHBhdGggKnBhdGgsIGludCBmbGFncykKewoJcmV0dXJuIC1FTk9TWVM7Cn0KCnZvaWQgc2VjY29tcF9maWx0ZXJfcmVsZWFzZShzdHJ1Y3QgdGFza19zdHJ1Y3QgKnRzaykgeyB9CgppbnQga3N1X29ic2VydmVyX2luaXQodm9pZCkgeyByZXR1cm4gMDsgfQp2b2lkIGtzdV9vYnNlcnZlcl9leGl0KHZvaWQpIHsgfQoKI2VuZGlmCicnJwp3cihvcy5wYXRoLmpvaW4ocm9vdCwgJ2luZnJhJywgJ2tzdTQxOV9zdHViLmMnKSwgc3R1YikKCmtiID0gb3MucGF0aC5qb2luKHJvb3QsICdLYnVpbGQnKQpzID0gcmQoa2IpCmlmICdrc3U0MTlfc3R1Yi5vJyBub3QgaW4gczoKICAgIHMgPSBzLnJlcGxhY2UoJyMgNC4xOSBkcm9wOiBmZWF0dXJlL3NlbGludXhfaGlkZS5vXG4nLCAnJykKICAgIHMgKz0gJ2tlcm5lbHN1LW9ianMgKz0gaW5mcmEva3N1NDE5X3N0dWIub1xuJwp3cihrYiwgcykKCnByaW50KCdjb21wYXQgdjMgZG9uZScpCg==' | base64 -d > /tmp/ksu332_compat2.py
+          python3 /tmp/ksu332_compat2.py KernelSU/kernel KernelSU095/kernel
+          echo '--- Kbuild after patch ---'
+          grep -n '4.19 drop\|SELINUX_STATE\|ksu419_compat' KernelSU/kernel/Kbuild
+          head -12 KernelSU/kernel/selinux/rules.c
+
+      - name: Apply 4.19 compatibility fixes
+        run: |
+          cd k419
+          for m in techpack/camera/Makefile; do
+            if [ -f "$m" ] && ! grep -q 'filter-out -mgeneral-regs-only' "$m"; then printf 'KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))\n' >> "$m"; echo patched $m; fi
+          done
+          # OPPO 把这行注释掉了，clang 能忍，gcc 会往 memcpy/printk 塞 NEON，FPSIMD 未建立前执行即崩
+          if [ -z "${{ matrix.triple }}" ]; then sed -i 's|^#KBUILD_CFLAGS += -mgeneral-regs-only$|KBUILD_CFLAGS += -mgeneral-regs-only|' arch/arm64/Makefile; else echo "clang mode: leave -mgeneral-regs-only commented, same as stock"; fi
+          mkdir -p /opt/xtools
+          for t in as ld objcopy objdump strip nm ar readelf; do ln -sf /usr/bin/aarch64-linux-gnu-$t /opt/xtools/$t; done
+          sed -i '/^CLANG_FLAGS.*-no-integrated-as$/a CLANG_FLAGS += -B/opt/xtools/' Makefile
+          grep -n 'CLANG_FLAGS' Makefile | head -10
+          /opt/xtools/as --version | head -1
+          # clang12 no longer inlines stpcpy; 4.19 has no implementation, vmlinux link would fail
+          if ! grep -q '^char \*stpcpy' lib/string.c; then
+            echo 'CmNoYXIgKnN0cGNweShjaGFyICpkZXN0LCBjb25zdCBjaGFyICpzcmMpCnsKCWNoYXIgKnAgPSBkZXN0OwoKCXdoaWxlICgoKnArKyA9ICpzcmMrKykgIT0gJ1wwJykKCQk7CglyZXR1cm4gLS1wOwp9CkVYUE9SVF9TWU1CT0woc3RwY3B5KTsK' | base64 -d >> lib/string.c
+            echo "added stpcpy to lib/string.c"
+          fi
+          # 原厂配置里 CONFIG_UFSHPB 未开（真机状态），但 OPLUS UFS 驱动在 UFS_DRIVER 段
+          # 无条件引用 ufsplus_hpb_status，而它的定义被 CONFIG_UFSHPB 包住 -> undeclared。
+          # 只给这一个变量补上 UFSHPB 关闭时的定义，绝不动其它 HPB 代码块。
+          python3 - <<'PYEOF'
+          import io
+          p = 'drivers/scsi/oufs/ufshcd.c'
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          old = ("#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)\n"
+                 "int ufsplus_hpb_status = 0;\n"
+                 "EXPORT_SYMBOL(ufsplus_hpb_status);\n"
+                 "#endif")
+          new = ("#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)\n"
+                 "int ufsplus_hpb_status = 0;\n"
+                 "EXPORT_SYMBOL(ufsplus_hpb_status);\n"
+                 "#elif defined(CONFIG_UFSFEATURE)\n"
+                 "/* UFSHPB off but OPLUS_FEATURE_UFS_DRIVER code still references it */\n"
+                 "int ufsplus_hpb_status = 0;\n"
+                 "EXPORT_SYMBOL(ufsplus_hpb_status);\n"
+                 "#endif")
+          if new in s:
+              print('hpb_status already patched')
+          elif old in s:
+              s = s.replace(old, new, 1)
+              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('patched ufsplus_hpb_status definition')
+          else:
+              print('WARN: hpb_status pattern not found')
+          PYEOF
+          grep -n "ufsplus_hpb_status" drivers/scsi/oufs/ufshcd.c | head -6
+          # 4.19 lacks include/linux/pgtable.h (split out in 5.0); KernelSU/sucompat includes it
+          [ -f include/linux/pgtable.h ] || printf '#include <asm/pgtable.h>\n' > include/linux/pgtable.h
+          ls -l include/linux/pgtable.h
+          grep -n 'mgeneral-regs-only' arch/arm64/Makefile
+          IRIS='subdir-ccflags-y += -I$(srctree)/techpack/display/iris'
+          for m in techpack/display/Makefile techpack/display/msm/Makefile techpack/display/oplus/Makefile; do
+            if [ -f "$m" ] && ! grep -q display/iris "$m"; then printf '%s\n' "$IRIS" >> "$m"; echo "patched $m"; fi
+          done
+          # OPPO 濠ф劗鐖滈柌灞藉晸濮濊崵娈?../../../../kernel/msm-4.19/ 閻╃顕捄顖氱窞閿涘本鏁奸幋鎰埂鐎圭偟娴夌€电鐭惧?
+          sed -i 's|\.\./\.\./\.\./\.\./kernel/msm-4\.19/drivers/power/supply/qcom/|../../supply/qcom/|g' \
+            drivers/power/oplus/charger_ic/oplus_battery_msm7250_R.h \
+            drivers/power/oplus/charger_ic/oplus_battery_msm7250_R.c \
+            drivers/power/oplus/charger_ic/oplus_battery_msm7250_Q.h \
+            drivers/power/oplus/charger_ic/oplus_battery_msm7250_Q.c \
+            drivers/power/oplus/charger_ic/oplus_battery_msm8250.h \
+            drivers/power/oplus/charger_ic/oplus_battery_msm8250.c
+          sed -i 's|<\.\./\.\./\.\./\.\./kernel/msm-4\.19/mm/|<../../../../../mm/|g' drivers/soc/oplus/system/slabtrace/slabtrace.h
+          # gcc 娑撱儰绨?clang閿涙艾銇旈弬鍥︽闁?"inline 婢圭増妲?+ 鐎规矮绠熼崷銊ュ焼閻?.c" 娴兼俺顫﹂崚?always_inline 婢惰精瑙﹂敍宀€绮烘稉鈧梽宥囬獓娑?extern
+          for f in include/soc/oplus/lowmem_dbg.h \
+                   drivers/soc/oplus/lowmem_dbg/lowmem_dbg.h \
+                   drivers/staging/android/ion/ion.h \
+                   include/linux/uifirst/uifirst_sched_workqueue.h \
+                   kernel/uifirst/uifirst_sched_workqueue.h; do
+            if [ -f "$f" ]; then sed -i -E 's/^[[:space:]]*inline[[:space:]]+([A-Za-z_].*;[[:space:]]*)$/extern \1/' "$f"; fi
+          done
+          sed -i 's/^inline int oplus_is_dma_buf_file/int oplus_is_dma_buf_file/' drivers/dma-buf/dma-buf.c
+          sed -i 's/^inline struct page \*ion_page_pool_alloc_pages/struct page *ion_page_pool_alloc_pages/' drivers/staging/android/ion/ion_page_pool.c
+          sed -i -E 's/^inline (int|void) (set_uxwork|unset_uxwork|set_ux_worker_task|reset_ux_worker_task)/\1 \2/' kernel/uifirst/uifirst_sched_workqueue.c
+          # oppo_BScheck.c: const int 瑜版挻鏆熺紒鍕樊鎼达妇鐡戞禍?VLA閿涘疅cc 娑撳秴鍘戠拋绋垮灥婵瀵查敍灞炬暭閹存劕鐣?
+          sed -i -E 's/^[[:space:]]*static const int flow_size[[:space:]]*=[[:space:]]*16[[:space:]]*;/#define flow_size 16/' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          sed -i -E 's/^[[:space:]]*static const int stage_brief_size[[:space:]]*=[[:space:]]*64[[:space:]]*;/#define stage_brief_size 64/' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          sed -i -E 's/^[[:space:]]*static const int stage_total_size[[:space:]]*=.*;/#define stage_total_size (stage_brief_size*flow_size)/' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          # ufshcd.c 閺冪姵娼禒鎯扮殶閻?ufsf_hpb_resume/tw_resume閿涘奔绲?ufsfeature.o 閸欘亜婀?CONFIG_UFSFEATURE=y 閺冨墎绱敍宀€娲块幒銉ュ繁閸掑墎绱?
+          sed -i 's|^obj-\$(CONFIG_UFSFEATURE).*ufsfeature\.o|obj-y += ufsfeature.o|' drivers/scsi/oufs/Makefile
+          # selinux_state 鐞?OPPO 娑撱垼绻?.bss.rtic 閻楄鐣╁▓纰夌礉闁剧偓甯撮弮鎯扮Т閸?鍗?GB 鐎佃娼冮懠鍐ㄦ纯閿涘苯骞撻幒澶嬵唽鐏炵偞鈧?
+          sed -i 's|^#define __rticdata.*|#define __rticdata|' include/linux/init.h
+          # gsi.c 闁?genksyms 閺堝瀚㈤獮韫嚋缁楋箑褰垮▽锛勬晸閹?crc閿涘畩_crc_ 鐏忚鲸鍨氭禍鍡樻弓鐎规矮绠?weak閿?
+          # .long 缂佹繂顕?32 娴ｅ秹鍣哥€规矮缍呴崷?PIE 閸愬懏鐗抽柌宀冾潶 ld 閹锋帞绮烽敍鍦揃S32 + 3 閺?dangerous relocation閿涘鈧?
+          # 閸掔姳绔存稉顏勫涧娴兼碍姣氶棁韫瑓娑撯偓娑擃亷绱檞rite_channel_scratch -> read_channel_scratch閿涘绱濋幍鈧禒銉︽殻娑擃亝鏋冩禒璺哄弿閸?export閵?
+          # 鐠佹儳顦?/vendor/lib/modules 閸?45 娑?.ko閿涘瞼绮￠弽绋款嚠濞屸剝婀佹禒璁崇秿 ipa/gsi/wigig/mhi 濡€虫健閿?
+          # 鐠嬪啰鏁ら弬?ipa_client/ipa_mhi/ipa_uc_wdi/ipa_wigig_i 閸忋劑鍎撮崘鍛枂閸?vmlinux閿涘苯鎮撻崘鍛壋鐠嬪啰鏁ゆ稉宥勭贩鐠?export閵?
+          sed -i -E 's|^EXPORT_SYMBOL(_GPL)?\([A-Za-z0-9_]+\);|/* KSU: export dropped, genksyms crc missing */|' drivers/platform/msm/gsi/gsi.c
+          echo -n "gsi.c remaining EXPORT_SYMBOL: "
+          grep -c '^EXPORT_SYMBOL' drivers/platform/msm/gsi/gsi.c || echo 0
+          # 原厂 stock config 有 ARM64_ERRATUM_1542419，defconfig 里被显式关掉，补回来
+          sed -i 's|^# CONFIG_ARM64_ERRATUM_1542419 is not set$|CONFIG_ARM64_ERRATUM_1542419=y|' arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -q '^CONFIG_ARM64_ERRATUM_1542419=y$' arch/arm64/configs/vendor/lito-perf_defconfig || echo 'CONFIG_ARM64_ERRATUM_1542419=y' >> arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -n 'ARM64_ERRATUM_1542419' arch/arm64/configs/vendor/lito-perf_defconfig
+          # ===== vermagic 鐎靛綊缍堥敍姘愁啎婢跺洤甯崢鍌氬敶閺?= 4.19.157-perf+ =====
+          # 娑撳秳绔撮懛缈犵窗鐠?/vendor/lib/modules 娑撳鐦℃稉?.ko 閹?
+          # "version magic '...' should be '...'" 閼板本瀚嗘潪鏂ょ礉缂佹挻鐏夐崡锛勵儑娑撯偓鐏?
+          sed -i 's/^SUBLEVEL = 113$/SUBLEVEL = 157/' Makefile
+          grep -n '^SUBLEVEL' Makefile
+          sed -i 's|^CONFIG_LOCALVERSION="-perf"$|CONFIG_LOCALVERSION="-perf+"|' arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -n 'CONFIG_LOCALVERSION' arch/arm64/configs/vendor/lito-perf_defconfig
+          # setlocalversion 鐠愮喕鐭楅幎?CONFIG_LOCALVERSION 閹疯壈绻?kernel.release閿涘瞼绮锋稉宥堝厴濞撳懐鈹栫€瑰喛绱?
+          # 閸掔姵甯€ .git 鐠?scm_version 鏉╂柨娲栫粚鐚寸礉鐏忓彉绗夋导姘晙閼奉亜濮╂潻钘夊 "+"閿涘牆鎯侀崚娆庣窗閸欐ɑ鍨?-perf++閿?
+          rm -rf .git
+          # ===== 濡€虫健缁涙儳鎮曢敍姘斧閸?.ko 閻?OPPO 缁変線鎸滅粵鎯ф倳閿涘本鍨滄禒顒€顦查悳棰佺瑝閸戝搫顕惔鏂垮彆闁?=====
+          # 娣囨繄鏆€ MODULE_SIG_FORCE=y 娴兼俺顔€閸忋劑鍎?vendor .ko 妤犲瞼顒锋径杈Е鐞氼偅瀚嗘潪鏂ょ礉韫囧懘銆忛崗鎶芥４
+          sed -i 's/^CONFIG_MODULE_SIG=y$/# CONFIG_MODULE_SIG is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
+          sed -i 's/^CONFIG_MODULE_SIG_FORCE=y$/# CONFIG_MODULE_SIG_FORCE is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
+          sed -i 's/^CONFIG_MODULE_SIG_SHA512=y$/# CONFIG_MODULE_SIG_SHA512 is not set/' arch/arm64/configs/vendor/lito-perf_defconfig
+          grep -n 'MODULE_SIG' arch/arm64/configs/vendor/lito-perf_defconfig
+          echo "--- verify ---"
+          grep -n display/iris techpack/display/msm/Makefile || echo IRIS_MISSING
+          grep -n general-regs arch/arm64/Makefile
+          grep -rn 'kernel/msm-4.19' --include=*.c --include=*.h drivers/power drivers/soc | head -3 || echo HARDCODE_CLEAN
+          echo "--- verify v2 ---"
+          grep -n 'oplus_is_dma_buf_file' include/soc/oplus/lowmem_dbg.h
+          grep -n 'ion_page_pool_alloc_pages' drivers/staging/android/ion/ion.h
+          grep -n 'define stage_brief_size\|define flow_size\|define stage_total_size' drivers/soc/oplus/system/theia/oppo_BScheck.c
+          grep -n 'ufsfeature.o' drivers/scsi/oufs/Makefile
+          grep -n '__rticdata' include/linux/init.h
+          echo "--- verify v3 ---"
+          grep -c 'gsi_write_channel_scratch);' drivers/platform/msm/gsi/gsi.c || echo GSI_EXPORT_DROPPED
+
+      - name: Restore build cache
+        uses: actions/cache@v4
+        with:
+          path: k419/out
+          key: kout-${{ matrix.variant }}-${{ github.run_id }}
+          restore-keys: |
+            kout-${{ matrix.variant }}-
+
+      - name: Patch GPT oppo->oplus rename (stock parity)
+        run: |
+          cd k419
+          python3 - <<'PYEOF'
+          import io
+          p = 'block/partitions/efi.c'
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          if 'OPPO_RENAME_GPT' in s:
+              print('rename patch already applied')
+              raise SystemExit(0)
+          anchor = '\t\tstate->parts[i + 1].has_info = true;\n'
+          if anchor not in s:
+              print('ANCHOR_MISSING: has_info')
+              raise SystemExit(1)
+          add = (
+              '\t\t/* OPPO_RENAME_GPT: oppo* -> oplus* alias, stock kernel parity */\n'
+              '\t\t{\n'
+              '\t\t\tstatic const char *const oppo_rn[] = {\n'
+              '\t\t\t\t"oppo_sec", "oppodycnvbk", "oppostanvbk",\n'
+              '\t\t\t\t"opporeserve1", "opporeserve2",\n'
+              '\t\t\t\t"opporeserve4", "opporeserve5",\n'
+              '\t\t\t};\n'
+              '\t\t\tint _k;\n'
+              '\t\t\tfor (_k = 0; _k < ARRAY_SIZE(oppo_rn); _k++) {\n'
+              '\t\t\t\tif (!strncmp((char *)info->volname, oppo_rn[_k], strlen(oppo_rn[_k]))) {\n'
+              '\t\t\t\t\tchar _nn[ARRAY_SIZE(info->volname)];\n'
+              '\t\t\t\t\tscnprintf(_nn, sizeof(_nn), "oplus%s", oppo_rn[_k] + 4);\n'
+              '\t\t\t\t\tprintk(KERN_INFO "rename partition name: %s->%s\\n", (char *)info->volname, _nn);\n'
+              '\t\t\t\t\tstrlcpy((char *)info->volname, _nn, sizeof(info->volname));\n'
+              '\t\t\t\t\tbreak;\n'
+              '\t\t\t\t}\n'
+              '\t\t\t}\n'
+              '\t\t}\n'
+          )
+          s = s.replace(anchor, add + anchor, 1)
+          io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+          print('oppo->oplus rename patch applied')
+          PYEOF
+          sed -n '/OPPO_RENAME_GPT/,+26p' block/partitions/efi.c
+
+      - name: Graft fs/erofs 0padding from LineageOS sm8250 4.19
+        run: |
+          rm -rf /tmp/loserofs
+          git clone --depth 1 --filter=blob:none --sparse -b lineage-20 https://github.com/LineageOS/android_kernel_xiaomi_sm8250 /tmp/loserofs
+          cd /tmp/loserofs && git sparse-checkout set fs/erofs && cd /tmp
+          ls /tmp/loserofs/fs/erofs | tr '\n' ' '
+          cd $GITHUB_WORKSPACE/k419
+          rm -rf drivers/staging/erofs
+          mkdir -p fs/erofs
+          cp -a /tmp/loserofs/fs/erofs/. fs/erofs/
+          mkdir -p include/trace/events
+          curl -sSL -o include/trace/events/erofs.h https://raw.githubusercontent.com/LineageOS/android_kernel_xiaomi_sm8250/lineage-20/include/trace/events/erofs.h
+          ls -l include/trace/events/erofs.h
+          head -3 include/trace/events/erofs.h
+          python3 - <<'PYEOF'
+          import io
+          def rw(p, fn):
+              s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+              n = fn(s)
+              if n != s:
+                  io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(n)
+                  print('patched ' + p)
+              else:
+                  print('unchanged ' + p)
+          rw('fs/Kconfig', lambda s: s if 'fs/erofs/Kconfig' in s else s.replace('source "fs/squashfs/Kconfig"', 'source "fs/squashfs/Kconfig"\nsource "fs/erofs/Kconfig"', 1))
+          rw('fs/Makefile', lambda s: s if '+= erofs/' in s else s.replace('obj-$(CONFIG_SQUASHFS)\t\t+= squashfs/', 'obj-$(CONFIG_SQUASHFS)\t\t+= squashfs/\nobj-$(CONFIG_EROFS_FS)\t\t+= erofs/', 1))
+          rw('drivers/staging/Kconfig', lambda s: s.replace('source "drivers/staging/erofs/Kconfig"', '# erofs moved to fs/erofs', 1))
+          rw('drivers/staging/Makefile', lambda s: s.replace('obj-$(CONFIG_EROFS_FS)\t\t+= erofs/', '# erofs moved to fs/erofs', 1))
+          mg = 'fs/erofs/erofs_fs.h'
+          ms = io.open(mg, encoding='utf-8', errors='surrogateescape').read()
+          if 'EROFS_SUPER_MAGIC_V1' not in ms:
+              ms = '#ifndef EROFS_SUPER_MAGIC_V1\n#define EROFS_SUPER_MAGIC_V1 0xE0F5E1E2\n#endif\n' + ms
+              io.open(mg, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(ms)
+              print('added EROFS_SUPER_MAGIC_V1 to fs/erofs/erofs_fs.h')
+          else:
+              print('EROFS magic already present')
+          pc = 'fs/erofs/internal.h'
+          ps = io.open(pc, encoding='utf-8', errors='surrogateescape').read()
+          if 'attach_page_private' not in ps:
+              blk = ('\n#include <linux/pagemap.h>\n'
+                     '/* 4.19 lacks page_private helpers, define them here */\n'
+                     'static inline void attach_page_private(struct page *page, void *data)\n'
+                     '{\n\tget_page(page);\n\tset_page_private(page, (unsigned long)data);\n\tSetPagePrivate(page);\n}\n'
+                     'static inline void *detach_page_private(struct page *page)\n'
+                     '{\n\tvoid *data = (void *)page_private(page);\n\tif (!PagePrivate(page))\n\t\treturn NULL;\n\tClearPagePrivate(page);\n\tset_page_private(page, 0);\n\tput_page(page);\n\treturn data;\n}\n'
+                     '')
+              i = ps.rfind('#endif')
+              ps = ps[:i] + blk + ps[i:]
+              io.open(pc, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(ps)
+              print('added 4.19 attach/detach_page_private compat to fs/erofs/internal.h')
+          else:
+              print('page_private helpers already present')
+          PYEOF
+          echo "--- erofs hook points ---"
+          grep -n "erofs" fs/Kconfig fs/Makefile drivers/staging/Kconfig drivers/staging/Makefile || true
+          python3 - <<'PYEOF'
+          import io, os, sys
+          k = io.open('fs/Kconfig', encoding='utf-8', errors='surrogateescape').read()
+          m = io.open('fs/Makefile', encoding='utf-8', errors='surrogateescape').read()
+          bad = []
+          if 'fs/erofs/Kconfig' not in k: bad.append('KCONFIG_PATCH_FAILED')
+          if '+= erofs/' not in m: bad.append('FSDIR_PATCH_FAILED')
+          if not os.path.exists('include/trace/events/erofs.h'): bad.append('TRACE_HDR_MISSING')
+          if bad:
+              print(' '.join(bad))
+              sys.exit(1)
+          print('graft hooks verified')
+          PYEOF
+          ls fs/erofs | wc -l
+          rm -rf out/drivers/staging out/fs
+          echo "cleaned stale out/drivers/staging out/fs (Kbuild archive staleness)"
+      - name: Configure
+        run: |
+          cd k419
+          mkdir -p out
+          CFG="${{ matrix.cfgfile }}"
+          if [ -n "$CFG" ]; then
+            FOUND=""
+            for c in "$CFG" "../$CFG" "$GITHUB_WORKSPACE/$CFG"; do
+              if [ -f "$c" ]; then cp "$c" out/.config; FOUND="$c"; break; fi
+            done
+            if [ -z "$FOUND" ]; then
+              echo "CFG_MISSING: $CFG"
+              pwd; ls -la; ls -la ..
+              exit 1
+            fi
+            echo "USING_STOCK_DEVICE_CONFIG=$FOUND"
+          else
+            make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash vendor/lito-perf_defconfig
+          fi
+          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -e DEBUG_SECTION_MISMATCH -e EXT4_FS -e KPROBES ${{ matrix.ksuflag }} ${{ matrix.cfgextra }}
+          if [ "${{ matrix.sukisu }}" = "1" ]; then scripts/config --file out/.config -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU; fi
+          echo "=== variant: ${{ matrix.variant }} cc: ${{ matrix.cc }} ==="
+          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
+          grep -E 'CONFIG_(KSU|KPROBES|KRETPROBES|KALLSYMS_ALL|IKHEADERS|EROFS_FS|EROFS_FS_ZIP)=' out/.config
+          echo "--- debug locks must all be off ---"
+          grep -E 'DEBUG_SPINLOCK|DEBUG_ALIGN_RODATA|DEBUG_MUTEXES|DEBUG_LOCK_ALLOC|PROVE_LOCKING|LOCKDEP|DEBUG_ATOMIC_SLEEP' out/.config || echo NO_DEBUG_LOCKS
+          grep -E 'CONFIG_(RELOCATABLE|RANDOMIZE_BASE|EXPERT)[ =]' out/.config || echo NO_RELOC_KEYS
+
+      - name: Build kernel
+        run: |
+          cd k419
+          export LC_ALL=C LANG=C
+          "${{ matrix.cc }}" --version | head -2
+          aarch64-linux-gnu-ld --version | head -1
+          sed -i 's/-Werror=/-Wno-error=/g' Makefile scripts/Makefile.build scripts/Makefile.lib 2>/dev/null || true
+          set -o pipefail
+          rm -f out/arch/arm64/boot/Image
+          free -m
+          df -h / /tmp
+          make -k O=out ARCH=arm64 -j2 CONFIG_SHELL=/bin/bash \
+            OPLUS_FEATURE_PXLW_IRIS5=yes \
+            OPLUS_FEATURE_UFS_SHOW_LATENCY=yes \
+            OPLUS_FEATURE_UFSPLUS=yes \
+            OPLUS_FEATURE_WIFI_ROUTERBOOST=yes \
+            OPLUS_FEATURE_PADL_STATISTICS=yes \
+            OPLUS_FEATURE_MEMLEAK_DETECT=yes \
+            OPLUS_FEATURE_PROCESS_RECLAIM=yes \
+            ${{ matrix.ldtok }} CC="${{ matrix.cc }}" AS=aarch64-linux-gnu-as CLANG_TRIPLE=${{ matrix.triple }} CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ \
+            DTC_EXT=/usr/bin/dtc KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
+            Image dtbs 2>&1 | tee /tmp/build.log || true
+          sudo dmesg 2>/dev/null | grep -iE "killed process|out of memory" | tail -5 || true
+          ls -la out/arch/arm64/boot/ 2>/dev/null || true
+          echo "========== UFS CONFIG =========="
+          grep -E 'CONFIG_(UFSFEATURE|UFSHPB|UFSTW|SCSI_UFSHCD)=' out/.config || echo NO_UFS_KEYS
+          echo "========== KERNEL RELEASE =========="
+          cat out/include/config/kernel.release 2>/dev/null || echo NO_RELEASE_FILE
+          echo "========== ERRORS =========="
+          grep -nE "error:|Error [12]|闁挎瑨顕閼锋潙鎳￠柨娆掝嚖|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -40 || true
+          echo "========== TAIL =========="
+          tail -25 /tmp/build.log
+          cp /tmp/build.log ./build.log
+          {
+            # 闁挎瑨顕ゅ〒鍛礋閿涘牆澧?60 閺夆槄绱?
+            echo '```'
+            grep -nE "error:|Error [12]|闁挎瑨顕閼锋潙鎳￠柨娆掝嚖|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | grep -v "TPD_INFO" | head -60 || echo NO_MATCH
+            echo '```'
+            echo "## 閺冦儱绻旂亸楣冨劥"
+            echo '```'
+            tail -30 /tmp/build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect artifacts
+        run: |
+          mkdir -p art
+          cp k419/out/arch/arm64/boot/Image* art/ 2>/dev/null || true
+          cp k419/out/arch/arm64/boot/dts/vendor/qcom/*.dtb art/ 2>/dev/null || true
+          cp k419/out/.config art/config.txt 2>/dev/null || true
+          cp k419/out/System.map art/System.map 2>/dev/null || true
+          cp k419/build.log art/ 2>/dev/null || true
+          ls -la art/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k7-${{ matrix.variant }}
+          path: art/
+
+      - name: Publish build.log to release
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -f art/build.log || exit 0
+          gh release create "log-${{ github.run_number }}-${{ matrix.variant }}" art/build.log \
+            --repo "${{ github.repository }}" \
+            --title "K7 log ${{ matrix.variant }} run ${{ github.run_number }}" \
+            --notes "build.log of ${{ matrix.variant }}" || true
+
+      - name: Publish Image to release
+        if: hashFiles('art/Image') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd art
+          gh release create "k7-img-${{ github.run_number }}-${{ matrix.variant }}" Image \
+            --repo "${{ github.repository }}" \
+            --title "K7 ${{ matrix.variant }} run ${{ github.run_number }}" \
+            --notes "${{ matrix.variant }} stock-config build" || true
+
+      - name: Fail when Image is missing
+        run: |
+          test -f art/Image || (echo "IMAGE_MISSING: no Image produced"; exit 1)
