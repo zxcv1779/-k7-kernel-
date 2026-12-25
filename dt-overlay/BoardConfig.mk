@@ -125,7 +125,19 @@ TW_USE_TOOLBOX                  := true
 TW_USE_SERIALNO_PROPERTY_FOR_DEVICE_ID := true
 
 # ---------------------------------------------------------------- 解密（FBE + metadata）
+# 2026-12-25 实测结论（真机取证的硬证据）：
+#   1) TWRP 12.1 分支的 vold 解密层只实现 AIDL android.hardware.security.keymint，
+#      /system/bin/recovery 里 "IKeymasterDevice"（HIDL 4.0）引用数 = 0，
+#      NEEDED 里也没有 android.hardware.keymaster@4.0.so。
+#   2) ColorOS 11 只提供 HIDL keymaster@4.0-service-qti。
+#   3) 于是解密链在 fscrypt_unlock_user_key 处必然 fail（日志实证）。
+#   ⇒ 必须用 twrp-11.0 分支编译，其 vold 的 Keymaster 为 HIDL 实现，与真机同代。
+# 真机加密事实（已实测）：
+#   /data = sda10 f2fs，mode = "ice:aes-256-cts:v1+wrappedkey_v0"
+#   keydirectory = /data/unencrypted/key（keymaster_key_blob 463 B 在位）
+#   /metadata = sda7，**明文 ext4 可直挂**（无 metadata encryption，不能标 wrappedkey）
 TW_INCLUDE_CRYPTO               := true
+TW_INCLUDE_CRYPTO_FBE           := true
 TW_INCLUDE_OMAPI                := true
 TW_INCLUDE_FBE_METADATA_DECRYPT := true
 TW_PREPARE_DATA_MEDIA_EARLY     := true
@@ -152,8 +164,12 @@ TW_BRIGHTNESS_PATH              := /sys/class/backlight/panel0-backlight/brightn
 TW_MAX_BRIGHTNESS               := 2047
 TW_DEFAULT_BRIGHTNESS           := 1024
 TW_FRAMERATE                    := 60
-TW_SCREEN_BLANK_ON_BOOT         := true
-TW_NO_SCREEN_BLANK              := false
+# 触摸失效根因（实测定位）：任何一次 screen blank 都会让触摸屏在内核态
+# tp_suspend，而 msm drm 唤醒时不再发 fb blank=0，tp_resume 永不触发（resume=0）。
+# 因此三个 flag 全部关掉：启动不 blank、屏保不 blank、屏幕永不超时息屏。
+TW_SCREEN_BLANK_ON_BOOT         := false
+TW_NO_SCREEN_BLANK              := true
+TW_NO_SCREEN_TIMEOUT            := true
 TW_EXTRA_LANGUAGES              := true
 TW_CUSTOM_CPU_TEMP_PATH         := "/sys/class/thermal/thermal_zone0/temp"
 TW_SUPPORT_INPUT_AIDL_HAPTICS   := false
