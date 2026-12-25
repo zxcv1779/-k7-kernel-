@@ -26,12 +26,19 @@ jobs:
 
       - name: 安装依赖
         run: |
-          # --no-install-recommends + 精简包列表：apt 从 9m44s 压到 1~2 分钟
-          sudo apt-get update -qq -o Acquire::Retries=3
+          # 实测 apt 慢的根因不是包数量而是 update：镜像里塞了 cuda/dotnet/azure-cli/chrome 等第三方源
+          # 只留 Ubuntu 官方源，update 从 15 分钟级降到 20~40 秒
+          sudo find /etc/apt/sources.list.d -type f -delete || true
+          sudo apt-get update -qq -o Acquire::Retries=2
           sudo apt-get install -y -qq --no-install-recommends \
-            git curl repo cpio rsync zip unzip build-essential \
-            bc bison flex libssl-dev libncurses5 libxml2-utils lz4 zstd \
-            openjdk-11-jdk
+            cpio rsync zip unzip bc bison flex libssl-dev libxml2-utils lz4 zstd openjdk-11-jdk
+          # repo 用官方 launcher（几百 KB），比 apt 装 repo 快得多
+          mkdir -p "$HOME/bin"
+          curl -sSL -o "$HOME/bin/repo" https://storage.googleapis.com/git-repo-downloads/repo
+          chmod +x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/bin:$PATH"
+          command -v gcc g++ make python3 java repo || true
           git config --global user.name  "github-actions"
           git config --global user.email "actions@github.com"
           git config --global --add safe.directory '*'
