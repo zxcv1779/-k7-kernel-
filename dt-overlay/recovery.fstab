@@ -1,0 +1,15 @@
+# Skyward-Recovery recovery.fstab (AOSP v2)
+# 与官方 recovery.fstab 对齐：system/vendor/product 为 erofs，userdata f2fs + FBE(ice, wrappedkey)
+# 供 recovery 内部组件（fastbootd / vold / first-stage）使用；TWRP 主界面实际读 /etc/twrp.fstab
+system        /system      erofs ro  wait,logical,first_stage_mount
+vendor        /vendor      erofs ro  wait,logical,first_stage_mount
+product       /product     erofs ro  wait,logical,first_stage_mount
+my_product    /my_product  erofs ro  wait,logical,first_stage_mount
+odm           /odm         erofs ro  wait,logical,first_stage_mount
+metadata      /metadata    ext4  noatime,nosuid,nodev,discard  wait,formattable,first_stage_mount
+# 2026-12-25 实测：/metadata(sda7) 是明文 ext4 可直接挂载，密钥不在它里面，
+# 因此 metadata 行**不能**带 wrappedkey；密钥在 /data/unencrypted/key（显式 keydirectory）。
+userdata      /data        f2fs  noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt  latemount,wait,resize,check,formattable,fileencryption=ice,wrappedkey,keydirectory=/data/unencrypted/key,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs
+cache         /cache       ext4  noatime,nosuid,nodev,barrier=1,data=ordered  wait,check,first_stage_mount
+persist       /persist     ext4  noatime,nosuid,nodev,barrier=1  wait,formattable
+misc          /misc        emmc  defaults  defaults
