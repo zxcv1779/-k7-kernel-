@@ -60,7 +60,7 @@ jobs:
         id: ccache_restore
         uses: actions/cache/restore@v4
         with:
-          path: .ccache
+          path: /home/runner/.ccache
           key: ccache-pclm50-v1
           restore-keys: |
             ccache-pclm50-
@@ -144,10 +144,10 @@ jobs:
           # ccache：把上一次编过的 .o 缓存起来，下一轮只编改动的文件
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
-          export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
+          export CCACHE_DIR="$HOME/.ccache"
           export CCACHE_COMPRESS=1
           export CCACHE_MAXSIZE=2G
-          ccache -M 2G >/dev/null 2>&1 || true
+          mkdir -p "$CCACHE_DIR" && ccache -M 2G >/dev/null 2>&1 || true
           source build/envsetup.sh
           lunch twrp_PCLM50-userdebug
           mka recoveryimage -j$(nproc) 2>&1 | tee build.log
@@ -159,7 +159,7 @@ jobs:
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: .ccache
+          path: /home/runner/.ccache
           key: ccache-pclm50-v1
 
       - name: 失败时摘出关键报错
