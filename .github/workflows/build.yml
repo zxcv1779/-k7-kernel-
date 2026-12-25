@@ -32,7 +32,7 @@ jobs:
           sudo find /etc/apt/sources.list.d -type f -delete || true
           sudo apt-get update -qq -o Acquire::Retries=2
           sudo apt-get install -y -qq --no-install-recommends \
-            cpio rsync zip unzip bc bison flex libssl-dev libxml2-utils lz4 zstd openjdk-11-jdk
+            cpio rsync zip unzip bc bison flex libssl-dev libxml2-utils lz4 zstd openjdk-11-jdk ccache
           # repo 用官方 launcher（几百 KB），比 apt 装 repo 快得多
           mkdir -p "$HOME/bin"
           curl -sSL -o "$HOME/bin/repo" https://storage.googleapis.com/git-repo-downloads/repo
@@ -55,6 +55,15 @@ jobs:
           key: twrp-12.1-repo-v1
           restore-keys: |
             twrp-12.1-repo-
+
+      - name: 恢复 ccache（编译对象复用）
+        id: ccache_restore
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: ccache-pclm50-v1
+          restore-keys: |
+            ccache-pclm50-
 
       - name: 同步 twrp-12.1 minimal manifest
         run: |
@@ -132,10 +141,26 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           export LC_ALL=C
           export TZ=UTC
+          # ccache：把上一次编过的 .o 缓存起来，下一轮只编改动的文件
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+          export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache"
+          export CCACHE_COMPRESS=1
+          export CCACHE_MAXSIZE=2G
+          ccache -M 2G >/dev/null 2>&1 || true
           source build/envsetup.sh
           lunch twrp_PCLM50-userdebug
           mka recoveryimage -j$(nproc) 2>&1 | tee build.log
           ls -l out/target/product/PCLM50/recovery.img
+          ccache -s || true
+
+      - name: 保存 ccache（失败也存，下一轮快很多）
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-pclm50-v1
 
       - name: 失败时摘出关键报错
         if: failure()
