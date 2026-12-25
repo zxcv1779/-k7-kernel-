@@ -52,17 +52,22 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: twrp/.repo
-          key: twrp-12.1-repo-v1
+          key: twrp-11-repo-v1
           restore-keys: |
-            twrp-12.1-repo-
+            twrp-11-repo-
 
-      - name: 同步 twrp-12.1 minimal manifest
+      # 2026-12-25 实测结论：必须用 twrp-11.0 分支。
+      # 12.1 分支的 vold 解密层只实现 AIDL android.hardware.security.keymint，
+      # 二进制里 IKeymasterDevice（HIDL 4.0）引用数为 0、NEEDED 里没有 keymaster@4.0.so，
+      # 而 ColorOS 11 只提供 HIDL keymaster@4.0-service-qti —— 接口不通，
+      # fscrypt_unlock_user_key 必返回 fail。
+      - name: 同步 twrp-11 minimal manifest
         run: |
           mkdir -p twrp && cd twrp
           if [ ! -d .repo ]; then
             repo init --depth=1 --no-repo-verify \
               -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
-              -b twrp-12.1
+              -b twrp-11
             repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags --optimized-fetch --prune \
               || repo sync -c -j$(nproc) --force-sync --no-clone-bundle --no-tags
           else
@@ -81,7 +86,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: twrp/.repo
-          key: twrp-12.1-repo-v1
+          key: twrp-11-repo-v1
 
       - name: 找设备树
         id: finddt
