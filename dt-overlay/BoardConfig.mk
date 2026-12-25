@@ -53,14 +53,14 @@ BOARD_KERNEL_CMDLINE := console=ttyMSM0,115200,n8 earlycon=msm_geni_serial,0x888
     msm_rtb.filter=0x237 service_locator.enable=1 androidboot.usbcontroller=a600000.dwc3 \
     swiotlb=2048 cgroup.memory=nokmem,nosocket loop.max_part=7 kpti=off buildvariant=user
 
-# dtbo 是独立分区（dtbo.img 24 MiB），不打进 boot/recovery
-# SEPARATED_DTBO 必须为 false：为 true 时 AOSP 认为 dtbo 由内核源码里的 dtbo 目标编出来，
-# recovery.img 会去依赖 out/.../obj/DTBO_OBJ/arch/arm64/boot/dtbo.img，而我们用的是
-# 官方 prebuilt Image（DT 已 append 在 Image 里，header_v2），没有 dtbo 编译产物 →
-# ninja 直接报 "missing and no known rule to make it"。
-# 设备上 dtbo 分区保持官方原样即可，刷 recovery 不动它。
-BOARD_KERNEL_SEPARATED_DTBO := false
-BOARD_INCLUDE_RECOVERY_DTBO := false
+# dtbo 是独立分区（dtbo.img 24 MiB），不打进 boot/recovery。
+# 关键：这两个变量【一个都不能定义】，连 := false 都不行——AOSP 的 Makefile 用的是
+#   ifneq ($(BOARD_INCLUDE_RECOVERY_DTBO),)   ← 判"非空"，写 false 也算定义了，
+# 于是 mkbootimg 会收到空的 --recovery_dtbo，报
+#   mkbootimg: error: argument --recovery_dtbo: expected one argument
+# 完全不定义 → 默认按 dtbo 独立分区处理，recovery.img 不带 dtbo 段，设备 dtbo 分区保持官方原样。
+# BOARD_KERNEL_SEPARATED_DTBO := true
+# BOARD_INCLUDE_RECOVERY_DTBO := false
 
 # ---------------------------------------------------------------- 分区（固件实测）
 BOARD_BOOTIMAGE_PARTITION_SIZE       := 0x6000000   # 96 MiB  (lun4 boot / bootbak)
