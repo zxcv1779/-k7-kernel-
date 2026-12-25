@@ -33,7 +33,7 @@ TARGET_BOOTLOADER_BOARD_NAME    := lito
 QCOM_BOARD_PLATFORMS            += lito
 
 # ---------------------------------------------------------------- 内核（固件实测）
-# 直接从官方 boot.img 抠出来的 arm64 Image（未压缩、无附加 dtb）：
+# 直接从官方 boot.img 抠出来的 arm64 Image（未压缩；单独的多段 dtb 见下面 --dtb 段）：
 #   build/fw/boot/kernel → prebuilt/Image
 # 实测：header_v2, page=4096, kernel=41889808 字节, 0x38 处为 "ARMd"
 TARGET_PREBUILT_KERNEL      := $(DEVICE_PATH)/prebuilt/Image
@@ -45,6 +45,15 @@ BOARD_RAMDISK_OFFSET        := 0x01000000
 BOARD_KERNEL_TAGS_OFFSET    := 0x00000100
 BOARD_MKBOOTIMG_ARGS        += --header_version 2
 BOARD_MKBOOTIMG_ARGS        += --pagesize $(BOARD_KERNEL_PAGESIZE)
+
+# 官方 boot.img / recovery.img 的 header_v2 里都带一个独立 dtb 段（#66 实测数据）：
+#   dtb_size = 10552865 字节，文件内偏移 42,913,792（= 4096 + pad(kernel) + pad(ramdisk)）
+#   起手 d00dfeed、内含 27 段 FDT，dtb_addr = 0x01F00000
+# 少了它 mkbootimg 直接拒绝出图：
+#   ValueError: DTB image must not be empty.
+# dtb.img 由官方 boot.img 原样抠出（不是 dtbo.img，dtbo 仍是独立分区）。
+BOARD_MKBOOTIMG_ARGS        += --dtb $(DEVICE_PATH)/dtb.img
+BOARD_MKBOOTIMG_ARGS        += --dtb_offset 0x01f00000
 
 # 官方 boot.img 的 cmdline（少一项都可能卡第一屏或触摸/串口异常）
 BOARD_KERNEL_CMDLINE := console=ttyMSM0,115200,n8 earlycon=msm_geni_serial,0x888000 \
