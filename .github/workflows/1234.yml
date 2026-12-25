@@ -1,122 +1,14 @@
-name: Build Skyward-Recovery (PCLM50)
+name: disabled-duplicate-1234
 
-# 触发方式：① 网页 Actions → 本工作流 → Run workflow；② 推送到 device/** 时自动跑
+# 这个文件是早期手写的 recovery 工作流，已由 .github/workflows/build.yml 取代。
+# 保留它只是为了留个记录：它原来也叫 "Build Skyward-Recovery (PCLM50)"，
+# 每次 push 都会跟着触发一次重复构建、把 build.yml 的运行挤到 Pending。
+# 现在改成只能手动点、且只打印一行提示，不会再自动跑。
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'device/**'
-      - '.github/workflows/build.yml'
-
-permissions:
-  contents: read
-
-concurrency:
-  group: skyward-pclm50
-  cancel-in-progress: false
 
 jobs:
-  build:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 350          # GitHub 单 job 上限 6 小时，留 10 分钟余量
-
+  notice:
+    runs-on: ubuntu-latest
     steps:
-      - name: 检出设备树
-        uses: actions/checkout@v4
-
-      - name: 安装依赖
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            git curl wget python3 python-is-python3 repo cpio rsync zip unzip \
-            build-essential bc bison flex g++-multilib gcc-multilib \
-            libssl-dev libncurses5 libxml2-utils lz4 zstd imagemagick \
-            device-tree-compiler openjdk-11-jdk
-          # repo 需要 git 身份，否则 init 时会报 identity unknown
-          git config --global user.name  "github-actions"
-          git config --global user.email "actions@github.com"
-          git config --global --add safe.directory '*'
-          df -h "$GITHUB_WORKSPACE"
-
-      # 源码缓存能把第二次起的编译压到 ~15 分钟；单个仓库缓存上限 10 GB，
-      # 超了会失败但不影响编译，所以 continue-on-error
-      - name: 缓存 TWRP 源码
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            twrp/.repo
-            twrp/out
-          key: twrp-12.1-${{ hashFiles('device/**') }}
-          restore-keys: |
-            twrp-12.1-
-
-      - name: 同步 twrp-12.1 minimal manifest
-        run: |
-          mkdir -p twrp && cd twrp
-          if [ ! -d .repo ]; then
-            repo init --depth=1 --no-repo-verify \
-              -u https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git \
-              -b twrp-12.1
-          fi
-          repo sync -j$(nproc) --force-sync --no-clone-bundle --no-tags \
-            || repo sync -j$(nproc) --force-sync --no-clone-bundle --no-tags
-          du -sh .repo
-
-      - name: 放入设备树
-        run: |
-          mkdir -p twrp/device/oppo/PCLM50
-          rsync -a device/oppo/PCLM50/ twrp/device/oppo/PCLM50/
-          echo "--- 设备树 ---"; ls -l twrp/device/oppo/PCLM50
-          echo "--- 内核 ---";  ls -l twrp/device/oppo/PCLM50/prebuilt/Image
-          echo "--- 主题 ---";  ls -l twrp/device/oppo/PCLM50/theme/dark twrp/device/oppo/PCLM50/theme/light | head -40
-
-      - name: 编译 recoveryimage
-        run: |
-          set -o pipefail
-          cd twrp
-          export ALLOW_MISSING_DEPENDENCIES=true
-          export LC_ALL=C
-          export TZ=UTC
-          source build/envsetup.sh
-          lunch twrp_PCLM50-userdebug
-          mka recoveryimage -j$(nproc) 2>&1 | tee build.log
-          ls -l out/target/product/PCLM50/recovery.img
-
-      - name: 失败时摘出关键报错
-        if: failure()
-        run: |
-          cd twrp || exit 0
-          echo "===== build.log 最后 200 行 ====="
-          tail -n 200 build.log || true
-          echo "===== error/Error 行 ====="
-          grep -nE "error:|Error [0-9]+|\*\*\* \[|ninja: build stopped" build.log | tail -n 60 || true
-
-      - name: 上传产物
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: skyward-recovery-PCLM50
-          path: |
-            twrp/out/target/product/PCLM50/recovery.img
-            twrp/build.log
-          if-no-files-found: warn
-
-      - name: 产物校验（成功时）
-        if: success()
-        run: |
-          IMG=twrp/out/target/product/PCLM50/recovery.img
-          ls -l "$IMG"
-          python3 - "$IMG" <<'PY'
-          import sys, struct
-          p = sys.argv[1]
-          d = open(p, 'rb').read()
-          print("size:", len(d))
-          print("magic:", d[:8].decode('latin1'))
-          if d[:8] == b'ANDROID!':
-              k, r = struct.unpack_from('<II', d, 8)
-              print("kernel:", k, "ramdisk:", r)
-          assert d[:8] == b'ANDROID!', "不是 android boot image"
-          assert len(d) < 96*1024*1024, "超过 recovery 分区 96MiB"
-          print("OK: 可刷入，fastboot boot 直接测")
-          PY
+      - run: echo "已停用：真正在用的是 .github/workflows/build.yml"
