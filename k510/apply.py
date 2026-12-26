@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Apply OPPO K7 (SM7250/lito) support on top of a pristine Linux 5.10.276 tree.
+
+Usage: python3 k510/apply.py <kernel_tree>
+The SM7250 GCC and TLMM drivers are pulled from the sm7250-mainline 7.3 fork
+(pinned commit), then minimally downgraded to the 5.10 clock/pinctrl APIs.
+Everything else is applied in-tree by exact string replacements/whole files.
+"""
+import os
+import re
+import sys
+import urllib.request
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+FILES = os.path.join(BASE, "files")
+SRC_SHA = "9272a06bfd3f2bb5eb952b41c70f0686a340e897"
+RAW = "https://raw.githubusercontent.com/sm7250-mainline/linux_kernel/" + SRC_SHA
+
+
+def edit(root, rel, old, new):
+    p = os.path.join(root, rel)
+    s = open(p, encoding="utf-8").read()
+    if old not in s:
+        if new in s:
+            return  # already applied
+        raise SystemExit("anchor not found in %s: %r" % (rel, old[:70]))
+    open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
+
+
+def fetch(rel):
+    url = RAW + "/" + rel
+    print("fetch", url)
+    with urllib.request.urlopen(url, timeout=120) as r:
+        return r.read().decode("utf-8")
+
+
+def drop_block(s, start_marker):
+    i = s.index(start_marker)
+    j = s.index("};", i) + 3
+    return s[:i] + s[j:]
+
+
+def main():
+    root = sys.argv[1]
+
+    # ---------------------------------------------------------------- new files
+    for rel in ("arch/arm64/boot/dts/qcom/sm7250.dtsi",
+                "arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dts"):
+        name = rel.rsplit("/", 1)[1]
+        open(os.path.join(root, rel), "w", encoding="utf-8").write(
+            open(os.path.join(FILES, name), encoding="utf-8").read())
+    edit(root, "arch/arm64/boot/dts/qcom/Makefile",
+         "dtb-$(CONFIG_ARCH_QCOM)\t+= sm8250-mtp.dtb\n",
+         "dtb-$(CONFIG_ARCH_QCOM)\t+= sm8250-mtp.dtb\n"
+         "dtb-$(CONFIG_ARCH_QCOM)\t+= sm7250-oppo-pclm50.dtb\n")
+
+    os.makedirs(os.path.join(root, "include/dt-bindings/clock"), exist_ok=True)
+    open(os.path.join(root, "include/dt-bindings/clock/qcom,sm7250-gcc.h"),
+         "w", encoding="utf-8").write(
+        open(os.path.join(FILES, "qcom,sm7250-gcc.h"), encoding="utf-8").read())
+
+    # ------------------------------------------------- gcc-sm7250 (7.3 -> 5.10)
+    gcc = fetch("drivers/clk/qcom/gcc-sm7250.c")
+    gcc = drop_block(gcc, "static const struct clk_rcg_dfs_data gcc_sm7250_dfs_clocks[] = {")
+    gcc = drop_block(gcc, "static const struct qcom_cc_driver_data gcc_sm7250_driver_data = {")
+    gcc = gcc.replace("\t.use_rpm = true,\n", "")
+    gcc = gcc.replace("\t.driver_data = &gcc_sm7250_driver_data,\n", "")
+    assert ".use_rpm" not in gcc and "driver_data" not in gcc
+    old_probe = ("static int gcc_sm7250_probe(struct platform_device *pdev)\n"
+                 "{\n\treturn qcom_cc_probe(pdev, &gcc_sm7250_desc);\n}\n")
+    new_probe = """static int gcc_sm7250_probe(struct platform_device *pdev)
+{
+\tstruct regmap *regmap;
+\tint i;
+
+\tregmap = qcom_cc_map(pdev, &gcc_sm7250_desc);
+\tif (IS_ERR(regmap))
+\t\treturn PTR_ERR(regmap);
+
+\t/*
+\t * 5.10 has no qcom_cc_driver_data plumbing: replicate the SM7250
+\t * downstream critical CBCR votes and the MISC register setup here.
+\t */
+\tfor (i = 0; i < ARRAY_SIZE(gcc_sm7250_critical_cbcrs); i++)
+\t\tregmap_update_bits(regmap, gcc_sm7250_critical_cbcrs[i],
+\t\t\t\t   BIT(0), BIT(0));
+
+\tgcc_sm7250_clk_regs_configure(&pdev->dev, regmap);
+
+\treturn qcom_cc_really_probe(pdev, &gcc_sm7250_desc, regmap);
+}
+"""
+    assert old_probe in gcc
+    gcc = gcc.replace(old_probe, new_probe)
+    open(os.path.join(root, "drivers/clk/qcom/gcc-sm7250.c"), "w", encoding="utf-8").write(gcc)
+
+    edit(root, "drivers/clk/qcom/Kconfig", "config SM_GPUCC_8150\n",
+         """config SM_GCC_7250
+\ttristate "SM7250 Global Clock Controller"
+\tselect QCOM_GDSC
+\thelp
+\t  Support for the global clock controller on SM7250 devices.
+
+config SM_GPUCC_8150
+""")
+    edit(root, "drivers/clk/qcom/Makefile",
+         "obj-$(CONFIG_SM_GCC_8250) += gcc-sm8250.o\n",
+         "obj-$(CONFIG_SM_GCC_8250) += gcc-sm8250.o\n"
+         "obj-$(CONFIG_SM_GCC_7250) += gcc-sm7250.o\n")
+
+    # -------------------------------------------- pinctrl-sm7250 (7.3 -> 5.10)
+    pin = fetch("drivers/pinctrl/qcom/pinctrl-sm7250.c")
+    pat = re.compile(r"\.grp = PINCTRL_PINGROUP\(([^,]+),\s*\\\n\s*"
+                     r"([A-Za-z0-9_#]+),\s*\\\n\s*ARRAY_SIZE\(([^)]+)\)\),")
+    pin, n = pat.subn(lambda m: ".name = %s, \\\n\t\t.pins = %s, \\\n\t\t.npins = ARRAY_SIZE(%s),"
+                      % (m.group(1), m.group(2), m.group(3)), pin)
+    assert n == 3, n
+    old_fn = "static const struct pinfunction sm7250_functions[] = {"
+    assert old_fn in pin
+    pin = pin.replace(old_fn, """#ifndef MSM_PIN_FUNCTION
+#define MSM_PIN_FUNCTION(fname) { #fname, fname##_groups, ARRAY_SIZE(fname##_groups) }
+#endif
+
+static const struct msm_function sm7250_functions[] = {""")
+    open(os.path.join(root, "drivers/pinctrl/qcom/pinctrl-sm7250.c"), "w", encoding="utf-8").write(pin)
+
+    p = os.path.join(root, "drivers/pinctrl/qcom/Kconfig")
+    s = open(p).read()
+    if "PINCTRL_SM7250" not in s:
+        idx = s.rfind("\nendif")
+        s = s[:idx] + """
+
+config PINCTRL_SM7250
+\ttristate "Qualcomm Technologies Inc SM7250 pin controller driver"
+\tdepends on GPIOLIB && OF
+\tselect PINCTRL_MSM
+\thelp
+\t  This is the pinctrl, pinmux, pinconf and gpiolib driver for the
+\t  Qualcomm Technologies Inc TLMM block found on the Qualcomm
+\t  Technologies Inc SM7250 platform.
+""" + s[idx:]
+        open(p, "w").write(s)
+    edit(root, "drivers/pinctrl/qcom/Makefile",
+         "obj-$(CONFIG_PINCTRL_SM8250) += pinctrl-sm8250.o\n",
+         "obj-$(CONFIG_PINCTRL_SM8250) += pinctrl-sm8250.o\n"
+         "obj-$(CONFIG_PINCTRL_SM7250) += pinctrl-sm7250.o\n")
+
+    edit(root, "drivers/pinctrl/qcom/pinctrl-msm.h",
+         "\tbool wakeirq_dual_edge_errata;\n\tunsigned int gpio_func;\n};\n",
+         """\tbool wakeirq_dual_edge_errata;
+\tunsigned int gpio_func;
+\t/* Optional: override default valid_mask init (some SoC have dead GPIO slots) */
+\tint (*init_valid_mask)(struct gpio_chip *gc,
+\t\t\t       unsigned long *valid_mask,
+\t\t\t       unsigned int ngpios);
+\t/* If true: gpiochip has no get_direction; skip per-pin ctl reads at registration */
+\tbool no_get_direction;
+};
+""")
+    edit(root, "drivers/pinctrl/qcom/pinctrl-msm.c",
+         "static int msm_gpio_irq_set_type(struct irq_data *d, unsigned int type)\n{",
+         """static void msm_gpio_irq_soc_init_valid_mask(struct gpio_chip *gc,
+\t\t\t\t\t    unsigned long *valid_mask,
+\t\t\t\t\t    unsigned int ngpios)
+{
+\tstruct msm_pinctrl *pctrl = gpiochip_get_data(gc);
+
+\tpctrl->soc->init_valid_mask(gc, valid_mask, ngpios);
+\tmsm_gpio_irq_init_valid_mask(gc, valid_mask, ngpios);
+}
+
+static int msm_gpio_irq_set_type(struct irq_data *d, unsigned int type)
+{""")
+    edit(root, "drivers/pinctrl/qcom/pinctrl-msm.c",
+         "\tif (msm_gpio_needs_valid_mask(pctrl))\n\t\tchip->init_valid_mask = msm_gpio_init_valid_mask;\n",
+         """\tif (pctrl->soc->init_valid_mask)
+\t\tchip->init_valid_mask = pctrl->soc->init_valid_mask;
+\telse if (msm_gpio_needs_valid_mask(pctrl))
+\t\tchip->init_valid_mask = msm_gpio_init_valid_mask;
+\tif (pctrl->soc->no_get_direction)
+\t\tchip->get_direction = NULL;
+""")
+    edit(root, "drivers/pinctrl/qcom/pinctrl-msm.c",
+         "\tgirq->parents[0] = pctrl->irq;\n\tgirq->init_valid_mask = msm_gpio_irq_init_valid_mask;\n",
+         """\tgirq->parents[0] = pctrl->irq;
+\tgirq->init_valid_mask = pctrl->soc->init_valid_mask ?
+\t\tmsm_gpio_irq_soc_init_valid_mask : msm_gpio_irq_init_valid_mask;
+""")
+
+    # -------------------------------------------------------- QMP header macros
+    edit(root, "drivers/phy/qualcomm/phy-qcom-qmp.h",
+         "#define QPHY_V4_PCS_UFS_RX_MIN_HIBERN8_TIME\t\t\t0x150\n",
+         "#define QPHY_V4_PCS_UFS_RX_MIN_HIBERN8_TIME\t\t\t0x150\n"
+         "#define QPHY_V4_PCS_UFS_RX_SIGDET_CTRL1\t\t\t\t0x154\n")
+    p = os.path.join(root, "drivers/phy/qualcomm/phy-qcom-qmp.h")
+    lines = open(p).read().split("\n")
+    if not any(l.startswith("#define QSERDES_V4_TX_LANE_MODE_3") for l in lines):
+        for i, l in enumerate(lines):
+            if l.startswith("#define QSERDES_V4_TX_LANE_MODE_1"):
+                lines.insert(i + 1, "#define QSERDES_V4_TX_LANE_MODE_3\t\t\t\t0x8c")
+                break
+        open(p, "w").write("\n".join(lines))
+
+    # -------------------------------------------------------------- QMP driver
+    block = open(os.path.join(FILES, "qmp_sm7250_block.c"), encoding="utf-8").read()
+    p = os.path.join(root, "drivers/phy/qualcomm/phy-qcom-qmp.c")
+    s = open(p).read()
+    if "sm7250_ufsphy_cfg" not in s:
+        anchor = "static const struct qmp_phy_cfg sm8150_ufsphy_cfg = {"
+        assert anchor in s
+        s = s.replace(anchor, block + anchor, 1)
+        old = ('\t\t.compatible = "qcom,sm8250-qmp-ufs-phy",\n'
+               '\t\t.data = &sm8150_ufsphy_cfg,')
+        assert old in s
+        s = s.replace(old, old + '\n\t}, {\n'
+                      '\t\t.compatible = "qcom,sm7250-qmp-ufs-phy",\n'
+                      '\t\t.data = &sm7250_ufsphy_cfg,', 1)
+        open(p, "w").write(s)
+
+    # --------------------------------------------------------- RPMh clock/PDC
+    p = os.path.join(root, "include/dt-bindings/clock/qcom,rpmh.h")
+    s = open(p).read()
+    if "RPMH_QLINK_CLK" not in s:
+        old = "#define RPMH_LN_BB_CLK1_A\t\t\t14\n"
+        assert old in s
+        s = s.replace(old, old + """#define RPMH_CE_CLK\t\t\t\t15
+#define RPMH_QPIC_CLK\t\t\t\t16
+#define RPMH_DIV_CLK1\t\t\t\t17
+#define RPMH_DIV_CLK1_A\t\t\t\t18
+#define RPMH_RF_CLK4\t\t\t\t19
+#define RPMH_RF_CLK4_A\t\t\t\t20
+#define RPMH_RF_CLK5\t\t\t\t21
+#define RPMH_RF_CLK5_A\t\t\t\t22
+#define RPMH_PKA_CLK\t\t\t\t23
+#define RPMH_HWKM_CLK\t\t\t\t24
+#define RPMH_QLINK_CLK\t\t\t\t25
+#define RPMH_QLINK_CLK_A\t\t\t26
+#define RPMH_LN_BB_CLK4\t\t\t\t27
+#define RPMH_LN_BB_CLK4_A\t\t\t28
+""", 1)
+        open(p, "w").write(s)
+
+    edit(root, "drivers/clk/qcom/clk-rpmh.c",
+         'DEFINE_CLK_RPMH_BCM(sdm845, ipa, "IP0");\n',
+         '''DEFINE_CLK_RPMH_BCM(sdm845, ipa, "IP0");
+
+/* SM7250 (lito) RPMh clocks */
+DEFINE_CLK_RPMH_ARC(sm7250, bi_tcxo, bi_tcxo_ao, "xo.lvl", 0x3, 2);
+DEFINE_CLK_RPMH_VRM(sm7250, ln_bb_clk2, ln_bb_clk2_ao, "lnbclka2", 2);
+DEFINE_CLK_RPMH_VRM(sm7250, ln_bb_clk3, ln_bb_clk3_ao, "lnbclka3", 2);
+DEFINE_CLK_RPMH_VRM(sm7250, rf_clk1, rf_clk1_ao, "rfclkd1", 1);
+DEFINE_CLK_RPMH_VRM(sm7250, rf_clk2, rf_clk2_ao, "rfclkd2", 1);
+DEFINE_CLK_RPMH_VRM(sm7250, rf_clk3, rf_clk3_ao, "rfclkd3", 1);
+DEFINE_CLK_RPMH_VRM(sm7250, rf_clk4, rf_clk4_ao, "rfclkd4", 1);
+DEFINE_CLK_RPMH_BCM(sm7250, ipa, "IP0");
+DEFINE_CLK_RPMH_ARC(sm7250, qlink, qlink_ao, "qphy.lvl", 0x1, 4);
+''')
+    edit(root, "drivers/clk/qcom/clk-rpmh.c",
+         "static struct clk_hw *sm8150_rpmh_clocks[] = {",
+         """static struct clk_hw *sm7250_rpmh_clocks[] = {
+	[RPMH_CXO_CLK]		= &sm7250_bi_tcxo.hw,
+	[RPMH_CXO_CLK_A]	= &sm7250_bi_tcxo_ao.hw,
+	[RPMH_LN_BB_CLK2]	= &sm7250_ln_bb_clk2.hw,
+	[RPMH_LN_BB_CLK2_A]	= &sm7250_ln_bb_clk2_ao.hw,
+	[RPMH_LN_BB_CLK3]	= &sm7250_ln_bb_clk3.hw,
+	[RPMH_LN_BB_CLK3_A]	= &sm7250_ln_bb_clk3_ao.hw,
+	[RPMH_RF_CLK1]		= &sm7250_rf_clk1.hw,
+	[RPMH_RF_CLK1_A]	= &sm7250_rf_clk1_ao.hw,
+	[RPMH_RF_CLK2]		= &sm7250_rf_clk2.hw,
+	[RPMH_RF_CLK2_A]	= &sm7250_rf_clk2_ao.hw,
+	[RPMH_RF_CLK3]		= &sm7250_rf_clk3.hw,
+	[RPMH_RF_CLK3_A]	= &sm7250_rf_clk3_ao.hw,
+	[RPMH_RF_CLK4]		= &sm7250_rf_clk4.hw,
+	[RPMH_RF_CLK4_A]	= &sm7250_rf_clk4_ao.hw,
+	[RPMH_IPA_CLK]		= &sm7250_ipa.hw,
+	[RPMH_QLINK_CLK]	= &sm7250_qlink.hw,
+	[RPMH_QLINK_CLK_A]	= &sm7250_qlink_ao.hw,
+};
+
+static const struct clk_rpmh_desc clk_rpmh_sm7250 = {
+	.clks = sm7250_rpmh_clocks,
+	.num_clks = ARRAY_SIZE(sm7250_rpmh_clocks),
+};
+
+static struct clk_hw *sm8150_rpmh_clocks[] = {""")
+    p = os.path.join(root, "drivers/clk/qcom/clk-rpmh.c")
+    s = open(p).read()
+    if 'compatible = "qcom,sm7250-rpmh-clk"' not in s:
+        m = re.search(r'(\{ \.compatible = "qcom,sm8250-rpmh-clk", \.data = &clk_rpmh_sm8250 ?\},\n)', s)
+        assert m
+        s = s.replace(m.group(1), m.group(1) +
+                      '\t{ .compatible = "qcom,sm7250-rpmh-clk", .data = &clk_rpmh_sm7250 },\n', 1)
+        open(p, "w").write(s)
+
+    p = os.path.join(root, "include/dt-bindings/power/qcom-rpmpd.h")
+    s = open(p).read()
+    if "SM7250_CX" not in s:
+        old = "#define SDM845_MSS\t8\n"
+        assert old in s
+        s = s.replace(old, old + """#define SDM845_MSS_AO\t9
+
+#define SM7250_CX\t0
+#define SM7250_CX_AO\t1
+#define SM7250_EBI\t2
+#define SM7250_GFX\t3
+#define SM7250_LCX\t4
+#define SM7250_LMX\t5
+#define SM7250_MSS\t6
+#define SM7250_MX\t7
+#define SM7250_MX_AO\t8
+""", 1)
+        open(p, "w").write(s)
+
+    edit(root, "drivers/soc/qcom/rpmhpd.c", "/* SC7180 RPMH powerdomains */",
+         """/* SM7250 (lito) RPMH powerdomains */
+static struct rpmhpd *sm7250_rpmhpds[] = {
+	[SM7250_CX] = &sdm845_cx,
+	[SM7250_CX_AO] = &sdm845_cx_ao,
+	[SM7250_EBI] = &sdm845_ebi,
+	[SM7250_GFX] = &sdm845_gfx,
+	[SM7250_LCX] = &sdm845_lcx,
+	[SM7250_LMX] = &sdm845_lmx,
+	[SM7250_MSS] = &sdm845_mss,
+	[SM7250_MX] = &sdm845_mx,
+	[SM7250_MX_AO] = &sdm845_mx_ao,
+};
+
+static const struct rpmhpd_desc sm7250_desc = {
+	.rpmhpds = sm7250_rpmhpds,
+	.num_pds = ARRAY_SIZE(sm7250_rpmhpds),
+};
+
+/* SC7180 RPMH powerdomains */""")
+    edit(root, "drivers/soc/qcom/rpmhpd.c",
+         '\t{ .compatible = "qcom,sm8250-rpmhpd", .data = &sm8250_desc },\n',
+         '\t{ .compatible = "qcom,sm8250-rpmhpd", .data = &sm8250_desc },\n'
+         '\t{ .compatible = "qcom,sm7250-rpmhpd", .data = &sm7250_desc },\n')
+
+    # ---------------------------------------------------------- UFS host driver
+    p = os.path.join(root, "drivers/scsi/ufs/ufs-qcom.h")
+    s = open(p).read()
+    old = "\tstruct gpio_desc *device_reset;\n"
+    if "dev_reset_pctrl" not in s:
+        assert old in s
+        s = s.replace(old, """\tstruct gpio_desc *device_reset;
+\tstruct pinctrl *dev_reset_pctrl;
+\tstruct pinctrl_state *dev_reset_assert;
+\tstruct pinctrl_state *dev_reset_deassert;
+\t/* SM7250 (lito) requires a slightly more conservative bring-up sequence */
+\tbool defer_device_reset;
+\tbool force_32bit_dma;
+\tbool disable_clk_gating;
+\tbool link_started;
+""", 1)
+        open(p, "w").write(s)
+
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         "#include <linux/reset-controller.h>\n",
+         "#include <linux/pinctrl/consumer.h>\n#include <linux/reset-controller.h>\n")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         """static void ufs_qcom_device_reset_ctrl(struct ufs_hba *hba, bool asserted)
+{
+\tstruct ufs_qcom_host *host = ufshcd_get_variant(hba);
+
+\t/* reset gpio is optional */
+\tif (!host->device_reset)
+\t\treturn;
+
+\tgpiod_set_value_cansleep(host->device_reset, asserted);
+}""",
+         """static void ufs_qcom_device_reset_ctrl(struct ufs_hba *hba, bool asserted)
+{
+\tstruct ufs_qcom_host *host = ufshcd_get_variant(hba);
+
+\t/*
+\t * A device reset pulse before the first link startup breaks link
+\t * training on SM7250 (lito).
+\t */
+\tif (host->defer_device_reset && !host->link_started)
+\t\treturn;
+
+\tif (host->device_reset) {
+\t\tgpiod_set_value_cansleep(host->device_reset, asserted);
+\t\treturn;
+\t}
+
+\t/* Fall back to the dev-reset-assert/deassert pinctrl states */
+\tif (host->dev_reset_pctrl && host->dev_reset_assert)
+\t\tpinctrl_select_state(host->dev_reset_pctrl,
+\t\t\tasserted ? host->dev_reset_assert : host->dev_reset_deassert);
+}""")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         "\tcase POST_CHANGE:\n\t\tufs_qcom_link_startup_post_change(hba);\n\t\tbreak;",
+         "\tcase POST_CHANGE:\n\t\thost->link_started = true;\n\t\tufs_qcom_link_startup_post_change(hba);\n\t\tbreak;")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         "\t/* reset gpio is optional */\n\tif (!host->device_reset)\n\t\treturn -EOPNOTSUPP;",
+         "\t/* reset gpio / pinctrl reset line is optional */\n\tif (!host->device_reset && !host->dev_reset_assert)\n\t\treturn -EOPNOTSUPP;")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         "\thba->caps |= UFSHCD_CAP_CLK_GATING | UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;\n\thba->caps |= UFSHCD_CAP_CLK_SCALING;",
+         "\tif (!host->disable_clk_gating)\n\t\thba->caps |= UFSHCD_CAP_CLK_GATING | UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;\n\thba->caps |= UFSHCD_CAP_CLK_SCALING;")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         """static int ufs_qcom_apply_dev_quirks(struct ufs_hba *hba)
+{
+\tint err = 0;
+
+\tif (hba->dev_quirks & UFS_DEVICE_QUIRK_HOST_PA_SAVECONFIGTIME)
+\t\terr = ufs_qcom_quirk_host_pa_saveconfigtime(hba);
+""",
+         """static int ufs_qcom_apply_dev_quirks(struct ufs_hba *hba)
+{
+\tstruct ufs_qcom_host *host = ufshcd_get_variant(hba);
+\tint err = 0;
+
+\tif (hba->dev_quirks & UFS_DEVICE_QUIRK_HOST_PA_SAVECONFIGTIME ||
+\t    host->force_32bit_dma)
+\t\terr = ufs_qcom_quirk_host_pa_saveconfigtime(hba);
+""")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         "\thost->hba = hba;\n\tufshcd_set_variant(hba, host);\n",
+         """\thost->hba = hba;
+\tufshcd_set_variant(hba, host);
+
+\tif (of_device_is_compatible(dev->of_node, "qcom,sm7250-ufshc")) {
+\t\thost->defer_device_reset = true;
+\t\thost->force_32bit_dma = true;
+\t\thost->disable_clk_gating = true;
+\t}
+""")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         """\thost->device_reset = devm_gpiod_get_optional(dev, "reset",
+\t\t\t\t\t\t     GPIOD_OUT_HIGH);
+\tif (IS_ERR(host->device_reset)) {
+\t\terr = PTR_ERR(host->device_reset);
+\t\tif (err != -EPROBE_DEFER)
+\t\t\tdev_err(dev, "failed to acquire reset gpio: %d\\n", err);
+\t\tgoto out_variant_clear;
+\t}
+""",
+         """\thost->device_reset = devm_gpiod_get_optional(dev, "reset",
+\t\t\t\t\t\t     GPIOD_OUT_HIGH);
+\tif (IS_ERR(host->device_reset)) {
+\t\terr = PTR_ERR(host->device_reset);
+\t\tif (err != -EPROBE_DEFER)
+\t\t\tdev_err(dev, "failed to acquire reset gpio: %d\\n", err);
+\t\tgoto out_variant_clear;
+\t}
+
+\thost->dev_reset_pctrl = devm_pinctrl_get(dev);
+\tif (!IS_ERR(host->dev_reset_pctrl)) {
+\t\thost->dev_reset_assert = pinctrl_lookup_state(host->dev_reset_pctrl,
+\t\t\t\t\t\t\t      "dev-reset-assert");
+\t\thost->dev_reset_deassert = pinctrl_lookup_state(host->dev_reset_pctrl,
+\t\t\t\t\t\t\t\t"dev-reset-deassert");
+\t\tif (IS_ERR(host->dev_reset_assert) ||
+\t\t    IS_ERR(host->dev_reset_deassert)) {
+\t\t\thost->dev_reset_assert = NULL;
+\t\t\thost->dev_reset_deassert = NULL;
+\t\t}
+\t} else {
+\t\thost->dev_reset_pctrl = NULL;
+\t}
+""")
+    edit(root, "drivers/scsi/ufs/ufs-qcom.c",
+         '\t{ .compatible = "qcom,ufshc"},',
+         '\t{ .compatible = "qcom,ufshc"},\n\t{ .compatible = "qcom,sm7250-ufshc"},')
+    edit(root, "drivers/scsi/ufs/ufshcd.c",
+         "static int ufshcd_set_dma_mask(struct ufs_hba *hba)\n{\n\tif (hba->capabilities & MASK_64_ADDRESSING_SUPPORT) {",
+         """static int ufshcd_set_dma_mask(struct ufs_hba *hba)
+{
+\t/*
+\t * SM7250 (lito) UFS controller: no IOMMU and 32-bit DMA only, force a
+\t * 32-bit mask even if MASK_64_ADDRESSING_SUPPORT is advertised.
+\t */
+\tif ((hba->capabilities & MASK_64_ADDRESSING_SUPPORT) &&
+\t    !of_device_is_compatible(hba->dev->of_node, "qcom,sm7250-ufshc")) {""")
+
+    print("OK: SM7250 5.10 patches applied to", root)
+
+
+if __name__ == "__main__":
+    main()

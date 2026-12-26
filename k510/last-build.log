@@ -1,0 +1,118 @@
+== [1/8] fetch Linux 5.10.276 ==
+# SPDX-License-Identifier: GPL-2.0
+VERSION = 5
+PATCHLEVEL = 10
+SUBLEVEL = 276
+EXTRAVERSION =
+== [2/8] apply k510/apply.py ==
+fetch https://raw.githubusercontent.com/sm7250-mainline/linux_kernel/9272a06bfd3f2bb5eb952b41c70f0686a340e897/drivers/clk/qcom/gcc-sm7250.c
+fetch https://raw.githubusercontent.com/sm7250-mainline/linux_kernel/9272a06bfd3f2bb5eb952b41c70f0686a340e897/drivers/pinctrl/qcom/pinctrl-sm7250.c
+OK: SM7250 5.10 patches applied to kernel
+== [3/8] configure ==
+========== KEY CONFIG ==========
+CONFIG_LOCALVERSION=""
+CONFIG_ARM64=y
+CONFIG_SCSI_UFS_QCOM=y
+CONFIG_SERIAL_QCOM_GENI=y
+CONFIG_SERIAL_QCOM_GENI_CONSOLE=y
+CONFIG_PINCTRL_SM7250=y
+CONFIG_FB_SIMPLE=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_QCOM_CLK_RPMH=y
+CONFIG_SM_GCC_7250=y
+CONFIG_QCOM_RPMHPD=y
+CONFIG_PHY_QCOM_QMP=y
+== [4/8] build Image + dtb (this is the long step) ==
+========== KERNEL BUILD: ERRORS SUMMARIES ==========
+========== KERNEL BUILD: TAIL 60 ==========
+  CC      drivers/ras/debugfs.o
+  AR      drivers/hwtracing/intel_th/built-in.a
+  CC      drivers/perf/arm_pmu_acpi.o
+  AR      drivers/perf/hisilicon/built-in.a
+  CC      drivers/iio/industrialio-event.o
+  AR      drivers/ras/built-in.a
+  CC      drivers/iio/inkern.o
+  CC      drivers/nvmem/core.o
+  CC      drivers/perf/qcom_l2_pmu.o
+  CC      drivers/fpga/fpga-mgr.o
+  CC      drivers/iio/industrialio-buffer.o
+  CC      drivers/perf/qcom_l3_pmu.o
+  AR      drivers/fpga/built-in.a
+  CC      drivers/nvmem/bcm-ocotp.o
+  CC      drivers/nvmem/imx-ocotp.o
+  CC      drivers/iio/industrialio-trigger.o
+  CC      drivers/nvmem/imx-ocotp-scu.o
+  CC      drivers/tee/optee/core.o
+  AR      drivers/perf/built-in.a
+  CC      drivers/nvmem/qfprom.o
+  CC      drivers/tee/tee_core.o
+  AR      drivers/iio/built-in.a
+  CC      drivers/mux/core.o
+  CC      drivers/tee/optee/call.o
+  CC      drivers/nvmem/rockchip-efuse.o
+  CC      drivers/mux/mmio.o
+  CC      drivers/nvmem/sunxi_sid.o
+  CC      drivers/tee/optee/rpc.o
+  AR      drivers/interconnect/qcom/built-in.a
+  CC      drivers/interconnect/core.o
+  AR      drivers/mux/built-in.a
+  CC      drivers/nvmem/uniphier-efuse.o
+  CC      drivers/tee/tee_shm.o
+  AR      drivers/nvmem/built-in.a
+  CC      drivers/interconnect/bulk.o
+  CC      drivers/tee/optee/supp.o
+  CC      drivers/tee/tee_shm_pool.o
+  AR      drivers/interconnect/built-in.a
+  CC      drivers/tee/optee/shm_pool.o
+  CC      drivers/tee/optee/device.o
+  AR      drivers/tee/optee/built-in.a
+  AR      drivers/tee/built-in.a
+  AR      drivers/built-in.a
+  GEN     .version
+  CHK     include/generated/compile.h
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  MODINFO modules.builtin.modinfo
+  GEN     modules.builtin
+  LD      .tmp_vmlinux.kallsyms1
+  KSYMS   .tmp_vmlinux.kallsyms1.S
+  AS      .tmp_vmlinux.kallsyms1.o
+  LD      .tmp_vmlinux.kallsyms2
+  KSYMS   .tmp_vmlinux.kallsyms2.S
+  AS      .tmp_vmlinux.kallsyms2.o
+  LD      vmlinux
+  SORTTAB vmlinux
+  SYSMAP  System.map
+  OBJCOPY arch/arm64/boot/Image
+make[1]: Leaving directory '/home/runner/work/-k7-kernel-/-k7-kernel-/kout'
+========== ARTIFACT PROBE ==========
+-rw-r--r-- 1 runner runner 32621056 Dec 26 22:23 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner    12240 Dec 26 22:16 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
+Local storage:
+  Cache size (GB): 0.0 / 2.0 ( 0.00%)
+== [5/8] fbkbd (aarch64 static) ==
+In file included from /usr/include/features.h:394,
+                 from /usr/include/errno.h:25,
+                 from tools/fbkbd/fbkbd.c:16:
+/usr/include/features-time64.h:20:10: fatal error: bits/wordsize.h: No such file or directory
+   20 | #include <bits/wordsize.h>
+      |          ^~~~~~~~~~~~~~~~~
+compilation terminated.
+ls: cannot access 'fbkbd': No such file or directory
+== [6/8] initramfs ==
+-rw-r--r-- 1 runner runner 4050043 Dec 26 22:23 initramfs.cpio.gz
+== [7/8] boot.img ==
+-rw-r--r-- 1 runner runner 36691968 Dec 26 22:23 boot.img
+== [8/8] collect artifacts ==
+total 78348
+drwxr-xr-x  2 runner runner     4096 Dec 26 22:23 .
+drwxr-xr-x 14 runner runner     4096 Dec 26 22:23 ..
+-rw-r--r--  1 runner runner 32621056 Dec 26 22:23 Image
+-rw-r--r--  1 runner runner  6528361 Dec 26 22:23 System.map
+-rw-r--r--  1 runner runner 36691968 Dec 26 22:23 boot.img
+-rw-r--r--  1 runner runner     4047 Dec 26 22:23 build-summary.log
+-rw-r--r--  1 runner runner   170899 Dec 26 22:23 build.log
+-rw-r--r--  1 runner runner   236789 Dec 26 22:23 config.txt
+-rw-r--r--  1 runner runner  4050043 Dec 26 22:23 initramfs.cpio.gz
+-rw-r--r--  1 runner runner    12240 Dec 26 22:23 sm7250-oppo-pclm50.dtb
+RESULT: OK (Image + sm7250-oppo-pclm50.dtb + boot.img)
