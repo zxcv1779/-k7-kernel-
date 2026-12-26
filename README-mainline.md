@@ -1,50 +1,58 @@
-# 主线 Linux 内核 on OPPO K7 (PCLM50 / SM7250)
+# 主线 Linux 内核 on OPPO K7 (PCLM50 / SM7250-AB 765G)
 
-主线内核云编 + 最小 initramfs + boot.img 打包链路，全部在 GitHub Actions 上跑。
+云编目标：在 GitHub Actions 上产出可 `fastboot boot` 的 `boot.img`（主线内核 + 最小 Alpine initramfs），实机目标：**横屏 fbcon 命令行 + 触屏虚拟键盘 fbkbd**，串口/USB 网卡/SSH 保底。
 
-## 文件说明
+## 当前方案（v7，2026-12-26）
+
+内核源从 `torvalds/linux` + patchew mbox 补丁，**切换为 `sm7250-mainline/linux_kernel`（master，基于 Linux 7.3）**。该树已包含同 SoC（lito/SM7250）Xiaomi Redmi K30 5G (picasso) 的完整主线 bring-up：
+
+- `drivers/clk/qcom/dispcc-sm7250.c`（45 时钟 + MDSS GDSC + LUCID PLL）、`gcc-sm7250.c` 全量偏移审计、`gpucc-sm7250.c`
+- `drivers/pinctrl/qcom/pinctrl-sm7250.c`（146 脚 + no_get_direction）
+- `drivers/gpu/drm/msm` DPU 6.1 catalog `dpu_6_1_sm7250.h`、DSI v2.4 显式 reparent、PM8150L LCDB 调节器驱动、ubwc 表、watchdog 停狗
+- `arch/arm64/boot/dts/qcom/sm7250.dtsi`（带 mdss/mdp/dsi0/dsi0_phy/dispcc/tlmm/geniqup/ufs/usb/gpu 等节点）
+
+参考文档：https://github.com/sm7250-mainline/docs （display-bringup.md / touch-bringup.md / porting-filelist.md）
+
+## 仓库文件
 
 | 路径 | 作用 |
 |---|---|
-| `.github/workflows/kernel-mainline.yml` | 主流程（v5）：拉主线 master -> 打 SM7250 补丁 -> 注入 K7 dts -> 合入配置片段 -> 编 `Image` + `sm7250-oppo-pclm50.dtb` -> 做 initramfs -> mkbootimg 打 `boot.img` -> 上传 Artifacts |
-| `k7-mainline.fragment` | K7 配置片段（关键驱动全部 =y：SM_GCC_7250、RPMHCC、RPMHPD、GDSC、GENI 串口、USB DWC3 gadget、QMP combo PHY、SNPS femto PHY、UFS 主机 + QMP UFS PHY、ext4/f2fs 等） |
-| `dts/sm7250-oppo-pclm50.dts` | K7 板级 dts：model/compatible、uart2 @ 0x988000、USB0（dwc3 + HS/QMP PHY）、UFS（ufshc@1d84000 + QMP UFS PHY@1d87000） |
-| `initramfs/init` | init：挂 proc/sys/devtmpfs，打印 UFS/USB probe 诊断，起 USB gadget（ttyGS0 + usb0），telnetd，ttyGS0/ttyMSM0 rescue shell |
-| `scripts/split_mbox.py` | 把 patchew / lore 的 series mbox 解码 QP 后拆成单封补丁 |
+| `.github/workflows/kernel-mainline.yml` | v7：clone `sm7250-mainline/linux_kernel` – 注入 K7 dts → 合 fragment → `make -k O=kout Image qcom/sm7250-oppo-pclm50.dtb` → 编译 `fbkbd` → 打 initramfs → mkbootimg header_v2 → artifact |
+| `dts/sm7250-oppo-pclm50.dts` | K7 板级树：regulators（PM8150/PM8150L rpmh-regulators）+ uart2 + UFS + USB(qusb HS PHY) + mdss/mdp/dsi0 + **AMS641RW01 面板**（`samsung,s6e3fc2x01-ams641rw`，vddio/vci/poc + reset-gpio=pm8150l gpio3）+ simplefb stolen-fb |
+| `k7-mainline.fragment` | v8：`SM_GCC_7250/SM_DISPCC_7250/PINCTRL_SM7250/QCOM_PDC/SPMI/PINCTRL_QCOM_SPMI_PMIC/SM_DISPCC_7250/DRM_MSM/DRM_PANEL_SAMSUNG_S6E3FC2X01/REGULATOR_QCOM_LCDB/WLED/REFGEN/NVMEM_QCOM_QFPROM/QCOM_SMEM` + `VT/FRAMEBUFFER_CONSOLE(_ROTATION)/FONT_8x16/INPUT_UINPUT` + USB gadget acm/ecm + UFS |
+| `initramfs/init` | 挂基础 fs → probe 诊断（partitions/UDC/DRM/fb/input）→ USB gadget(acm+ecm)+telnetd → 有 `/dev/fb0` 时：`tty1` 开 fbcon 横屏 shell 并在后台起 `/usr/bin/fbkbd -r 1`；无 fb0 则跳过 → ttyGS0/ttyMSM0 rescue shell |
+| `tools/fbkbd/fbkbd.c` + `scripts/gen_font.py` | 帧缓冲虚拟键盘（mmap `/dev/fb0` 画 5 行横屏键盘，读 `/dev/input/eventX`，`/dev/uinput` 注入 EV_KEY 给 VT）；CI 从内核 `lib/fonts/font_8x16.c` 抽 4096 字节生成 `font8x16.h`，静态交叉编译进 initramfs `/usr/bin/fbkbd` |
+| `scripts/split_mbox.py` | （历史）patchew mbox 拆分；v7 起不再主链使用 |
 
-## 板级支持清单（截至 2026-12-26，Run #13 验证通过）
+## 已实现 / 待实机验证
 
-| 硬件 | 状态 | 说明 |
-|---|---|---|
-| Debug UART (uart2@0x988000) | dts + 配置已加 | 主线 `qcom,geni-debug-uart`，cmdline `console=ttyMSM0` |
-| USB0 device (gadget) | dts 节点已加 | wrapper 0x0a6f8800 `qcom,snps-dwc3`；dwc3 core 0x0a600000；HS PHY 0x88e3000 `qcom,usb-snps-hs-7nm-phy`；QMP combo PHY 0x88e8000 `qcom,sm8250-qmp-usb3-dp-phy`；`dr_mode="peripheral"` |
-| UFS 存储 | dts 节点已加 | ufshc@1d84000（GIC_SPI 265，2 lanes）+ ufsphy@1d87000；驱动用 `qcom,sm8250-ufshc` / `qcom,sm8250-qmp-ufs-phy` |
-| GCC / RPMHCC / RPMHPD / GDSC | 配置已开 | `SM_GCC_7250=y`、`QCOM_CLK_RPMH=y`、`QCOM_RPMHPD=y`、`QCOM_GDSC=y` |
-| CPU (8 核) / GIC / PSCI / RPMH | 来自上游 sm7250.dtsi 补丁 #8 | — |
-| PMIC / RPMH regulators | **未加** | sm7250.dtsi 无 PMIC 节点，PHY/USB 供电暂时拿 dummy regulator；真机上如果 UFS/USB 因缺电不通，下一步接入 pm6150/pm6150l + rpmh-regulators |
-| TLMM pinctrl / SMMU / 显示 / 触屏 / 充电 | **未加** | 纯命令行 bring-up 不需要 |
+| 项 | 状态 |
+|---|---|
+| UART debug console | dts `uart2@888000` + cmdline `earlycon=qcom_geni,0x888000 console=ttyMSM0,115200n8`（早期 v5 的 0x988000 已纠正为官方值 0x888000） |
+| USB gadget acm(串口)/ecm(网卡) | dts + config；早期 run 已验证 UDC 枚举 + ttyGS0 shell；v7 改用 qusb HS PHY + regulator 链 |
+| UFS | dts + config（`ufshc@1d84000` + QMP UFS PHY）；v7 加 dev-reset pinctrl + vcc/vccq2 供电 |
+| 显示（DPU 6.1 + DSI + AMS641RW01） | dts + 全套驱动已编译；**未点亮**：面板 vci/poc 供电路由是按下游 lito 参考表推的（vddio=l1c 1.8V，vci=l2a 3.0V，poc=l7a 1.8V），若黑屏看 dmesg panel/dsi 报错调 phandle |
+| 横屏 fbcon | cmdline `console=tty1 fbcon=rotate:1`；fbkbd 默认 `-r 1`；方向相反则两处都改 3 |
+| 触屏 | **未完成**：K7 触屏 IC/总线尚未查实（上游驱动候选 goodix/novatek-nvt-ts/himax；picasso 是 Novatek NT36672C TDDI SPI，K7 为 Samsung AMS641RW01 面板，可能为 Synaptics TCM oncell 或独立 I2C IC）。需在 ColorOS/adb 下跑 `cat /proc/bus/input/devices`、`getevent -pl`、`ls /sys/bus/i2c/devices/*/name` 确认真实器件后补 dt 节点 |
+| GPU / 固件 | 未启用（picasso 报告 fbdev 首开需 GPU 在位；待补 `a650_sqe.fw`/`a650_gmu.bin`/`a620_zap.*` 到 initramfs 并开 &gpu/&gmu） |
 
-## 补丁现状（2026-12-26，master a79543c10 实测）
+## 产物（Actions Artifact `k7-mainline-master`）
 
-SM7250 v18 系列（patchew 20261206-sm7250-v18）：1/2/3/6/7 已被主线吸收；**8 = `sm7250.dtsi`**（必需），5 = lmh SM7250 支持。
+`boot.img`（header_v2, pagesize 4096, base 0, kernel_offset 0x8000, ramdisk_offset 0x01000000, tags 0x100, dtb 内嵌）、`Image`、`sm7250-oppo-pclm50.dtb`、`initramfs.cpio.gz`、`fbkbd`、`config.txt`、`System.map`、`build.log`
 
-## 产物（Artifacts: `k7-mainline-master`）
+cmdline（v7）：`earlycon=qcom_geni,0x888000 console=ttyMSM0,115200n8 console=tty1 fbcon=rotate:1 loglevel=8 ignore_loglevel keep_bootcon clk_ignore_unused pd_ignore_unused regulator_ignore_unused`
 
-- `boot.img` — header_v2，page 4096，base 0x00000000，kernel_offset 0x00008000，ramdisk_offset 0x01000000，tags 0x100，dtb 内嵌；cmdline: `earlycon=msm_geni_serial,0x988000 console=ttyMSM0,115200n8 loglevel=8 ignore_loglevel keep_bootcon`
-- `Image`、`sm7250-oppo-pclm50.dtb`、`initramfs.cpio.gz`、`config.txt`、`System.map`、`build.log`
+## 真机测试
 
-## K7 上测试（以后有空再做）
-
-1. Actions 页进最新一次 run -> 下载 Artifact `k7-mainline-master` 解压，取 `boot.img`
-2. 手机进 fastboot（电源+音量减），连电脑
-3. **只临时启动，不要 flash**：`fastboot boot boot.img`（失败重启即回原系统）
-4. 看电脑端（屏幕大概率是黑的）：
-   - USB 串口（CDC ACM）：设备管理器出现 `COMx`；Linux `/dev/ttyACM0` → `picocom -b 115200 /dev/ttyACM0`，应看到 `K7 mainline initramfs` banner + probe 诊断
-   - USB 网卡（ECM）：电脑配 `192.168.42.2/24`，`ping 192.168.42.1` 通后 `telnet 192.168.42.1` 进 shell
+1. 下载最新成功 run 的 Artifact → `boot.img`
+2. `fastboot boot boot.img`（不刷写，失败重启即回原系统）
+3. 串口 `picocom -b 115200 /dev/ttyACM0` 看 banner 中 `--- DRM cards / fb ---` 与 probe 摘要
+4. 屏幕亮 → tty1 直接显示命令行，底部虚拟键盘点击输入；亮但颜色不对/方向不对 → 见上表调 format/rotate
+5. USB 网卡 `192.168.42.2/24` → `telnet 192.168.42.1`
 
 ## 排错提示
 
-- **banner 里先看三行诊断**：`/proc/partitions`（有 `sda` 表示 UFS 已枚举）、`UDC`（空 = dwc3 没 probe）、`probe 摘要`（dmesg 里 dwc3/phy/ufs 报错）
-- **无任何内核日志**：earlycon 地址主线是 `0x988000`，官方 cmdline 用 `0x888000`
-- **UDC 空 / usb0 不在**：先看 probe 摘要里 `phy-qcom-qmp-combo` / `phy-qcom-snps-femto-v2` / `dwc3-qcom` 是否 deferred（多半缺供电/PMIC）
-- **缓存**：源码与 ccache 分开存；ccache 上限 2G，首次无命中属正常
+- 无日志：earlycon 用 `qcom_geni,0x888000`（不是 0x988000）
+- `DRM cards / fb` 为空：dmesg grep `dispcc|mdss|dsi|panel|regulator`；`-517`=supplier 未就绪，`-131`=regulator 电压/类型超界，`-22`=参数，`-16`=时钟 stuck
+- 显示不亮但 `card0` 在：先看 &gpu/&gmu 是否需启用（GPU 固件）
+- 模块加载失败：initramfs 无模块，fragment 里驱动必须 `=y`
