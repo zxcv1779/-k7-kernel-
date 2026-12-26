@@ -76,6 +76,15 @@ jobs:
           5a4de8ad881b57d64c3697b1078ce012fb47300d914a32c50522da762e2f2bd8  k510/firmware/a620_zap.b02
           SUMS
           ls -l k510/firmware
+      - name: Fetch run5 patch (PM7250B SMB5 minimal charger)
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/patch_r5.py https://aka.doubaocdn.com/s/d1GgAyWgoe
+          echo "ca90244bc1e622d099dfbc7e88d384d0cae601e1f9f51b6a69854ea12bb690c5  /tmp/patch_r5.py" | sha256sum -c -
+          python3 /tmp/patch_r5.py
+          grep -n "pm7250b: pmic@2" k510/files/sm7250.dtsi
+          grep -n "qcom_smb5_k7" k510/apply.py
+          grep -n "QCOM_SPMI_ADC5" k510/k7-510.fragment
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
