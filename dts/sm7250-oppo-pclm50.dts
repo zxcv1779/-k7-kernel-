@@ -4,7 +4,14 @@
  *
  * Base structure and SM7250 platform bring-up data borrowed from the
  * sm7250-mainline project (Xiaomi Redmi K30 5G "picasso", same SoC family),
- * plus OnePlus Nord (avicii) display/touch wiring, adapted to OPPO K7.
+ * adapted to OPPO K7:
+ *   - panel: Samsung AMS644VA04, 1080x2400, 60 Hz burst video mode AMOLED.
+ *     Confirmed from the real K7 ColorOS 11 firmware dtbo/boot DTB and live
+ *     dmesg (project 19125, qcom,mdss_dsi_oppo19125samsung_ams644va04_1080_2400_video).
+ *   - touch: Goodix GT9886 on i2c7 (qupv3_se7_i2c), 0x5d, irq gpio9,
+ *     reset gpio8, vddio = PM8150L ldo1 1.8V, vdd = PM8150 ldo13 3.1V.
+ *   - UFS / USB / display controller addresses are the SM7250/lito ones
+ *     already validated on K7 by earlier UFS + USB gadget boot logs.
  */
 
 /dts-v1/;
@@ -59,16 +66,6 @@
 		serial1 = "/soc@0/geniqup@8c0000/serial@894000";
 	};
 
-	/* panel + Goodix GT9886 1.8V rail, enabled by PM8150L gpio1 (OnePlus Nord ref design) */
-	ts_vddio: regulator-ts-vddio {
-		compatible = "regulator-fixed";
-		regulator-name = "ts_vddio_1p8";
-		regulator-min-microvolt = <1800000>;
-		regulator-max-microvolt = <1800000>;
-		gpio = <&pm8150l_gpios 1 GPIO_ACTIVE_HIGH>;
-		enable-active-high;
-		vin-supply = <&vreg_l1c_1p896>;
-	};
 };
 
 &tlmm {
@@ -78,63 +75,10 @@
 		drive-strength = <2>;
 		bias-disable;
 	};
-	/*
-	 * sm7250.dtsi 的 i2c0/1/4/6/8/9/10/11 节点（均 disabled）在 pinctrl-0 里
-	 * 引用了这些标签，dtc 在编译期要求标签存在；引脚按 picasso 模板补齐，
-	 * 只要节点保持 disabled 就不会被实际配置。
-	 */
-	qup_i2c0_default: qup-i2c0-default {
-		pins = "gpio42", "gpio43";
-		function = "qup00";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c1_default: qup-i2c1-default {
-		pins = "gpio0", "gpio1";
-		function = "qup01";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c4_default: qup-i2c4-default {
-		pins = "gpio31", "gpio32";
-		function = "qup04";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c6_default: qup-i2c6-default {
-		pins = "gpio59", "gpio60";
-		function = "qup10";
-		drive-strength = <2>;
-		bias-disable;
-	};
 	/* Goodix GT9886 touch: i2c7 (QUP1 SE1) gpio6/7, int gpio9, reset gpio8 */
 	qup_i2c7_default: qup-i2c7-default {
 		pins = "gpio6", "gpio7";
 		function = "qup11";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c8_default: qup-i2c8-default {
-		pins = "gpio49", "gpio50";
-		function = "qup12";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c9_default: qup-i2c9-default {
-		pins = "gpio46", "gpio47";
-		function = "qup13";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c10_default: qup-i2c10-default {
-		pins = "gpio53", "gpio54";
-		function = "qup14";
-		drive-strength = <2>;
-		bias-disable;
-	};
-	qup_i2c11_default: qup-i2c11-default {
-		pins = "gpio108", "gpio109";
-		function = "qup15";
 		drive-strength = <2>;
 		bias-disable;
 	};
@@ -191,7 +135,7 @@
 		};
 
 		vreg_l2a_3p0: ldo2 {
-			/* USB HS PHY vdda33 + panel vdd + touch vdd (downstream: 3.0V) */
+			/* USB HS PHY vdda33 + panel vci (downstream: 3.0V) */
 			regulator-name = "vreg_l2a_3p0";
 			regulator-min-microvolt = <0x2dc6c0>;
 			regulator-max-microvolt = <0x2dc6c0>;
@@ -230,6 +174,22 @@
 			regulator-max-microvolt = <0x1b7740>;
 			regulator-initial-mode = <1>;
 		};
+
+		vreg_l13a_3p1: ldo13 {
+			/* K7 OEM DTBO: Goodix GT9886 vdd_2v8 = &pm8150_l13, 3.1V */
+			regulator-name = "vreg_l13a_3p1";
+			regulator-min-microvolt = <0x2f4d60>;
+			regulator-max-microvolt = <0x2f4d60>;
+			regulator-initial-mode = <1>;
+		};
+
+		vreg_l16a_3p0: ldo16 {
+			/* K7 OEM DTBO: panel vdd = &L16A, 3.0V */
+			regulator-name = "vreg_l16a_1p8";
+			regulator-min-microvolt = <0x2dc6c0>;
+			regulator-max-microvolt = <0x2dc6c0>;
+			regulator-initial-mode = <1>;
+		};
 	};
 
 	pm8150l_regulators: regulators-1 {
@@ -237,7 +197,7 @@
 		qcom,pmic-id = "c";
 
 		vreg_l1c_1p896: ldo1 {
-			/* panel/touch vddio source: PM8150L ldoc1 (pldo_lv, 8mV step) */
+			/* panel/touch vddio: PM8150L ldoc1 (pldo_lv, 8mV step) */
 			regulator-name = "vreg_l1c_1p896";
 			regulator-min-microvolt = <0x1b7740>;
 			regulator-max-microvolt = <0x1b7740>;
@@ -252,7 +212,7 @@
 		};
 
 		vreg_l3c_1p28: ldo3 {
-			/* panel vout (AMS644 family, OnePlus Nord ref) */
+			/* PM8150L ldo3; unused on K7 panel (OEM supply table has only vddio+vdd) */
 			regulator-name = "vreg_l3c_1p28";
 			regulator-min-microvolt = <0x138800>;
 			regulator-max-microvolt = <0x138800>;
@@ -324,12 +284,16 @@
 	status = "okay";
 
 	panel: panel@0 {
-		compatible = "samsung,ams644vk04";
+		/* Real OPPO K7 panel from retail firmware dtbo and device dmesg:
+		 * Samsung AMS644VA04, 1080x2400, 60Hz burst video mode, 4 lanes,
+		 * RGB888 (non-DSC).  OEM power rails: vddio = PM8150L ldo1 1.8V,
+		 * vdd = PM8150 ldo16 3.0V; reset = PM8150L gpio3 (active low).
+		 */
+		compatible = "samsung,ams644va04";
 		reg = <0>;
 		reset-gpios = <&pm8150l_gpios 3 GPIO_ACTIVE_LOW>;
-		vddio-supply = <&ts_vddio>;
-		vdd-supply = <&vreg_l2a_3p0>;
-		vout-supply = <&vreg_l3c_1p28>;
+		vddio-supply = <&vreg_l1c_1p896>;
+		vdd-supply = <&vreg_l16a_3p0>;
 		port {
 			panel_in_dsi0: endpoint {
 				remote-endpoint = <&dsi0_out>;
@@ -343,7 +307,7 @@
 	status = "okay";
 };
 
-/* Goodix GT9886 touchscreen (OnePlus Nord / OPPO lito reference design) */
+/* Goodix GT9886 touchscreen, confirmed by K7 dtbo and live dmesg */
 &i2c7 {
 	clock-frequency = <400000>;
 	status = "okay";
@@ -356,8 +320,8 @@
 		interrupts = <9 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 8 GPIO_ACTIVE_LOW>;
 
-		vdd-supply = <&vreg_l2a_3p0>;
-		vddio-supply = <&ts_vddio>;
+		vdd-supply = <&vreg_l13a_3p1>;
+		vddio-supply = <&vreg_l1c_1p896>;
 
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_default>, <&ts_reset_default>;
