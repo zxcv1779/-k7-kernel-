@@ -38,7 +38,10 @@ jobs:
           git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_modules_and_devicetree_oppo_sm7250.git _prop
           cp -a _prop/vendor ./vendor
           ln -sfn ../vendor kernel/vendor
-          mkdir -p kernel/msm-4.19/include/soc/oplus kernel/msm-4.19/drivers/soc/oplus
+          mkdir -p kernel/msm-4.19/include/soc/oplus kernel/msm-4.19/drivers/soc/oplus kernel/kernel
+          ln -sfn ../msm-4.19 kernel/kernel/msm-4.19
+          ln -sfn ../../../../../vendor/oplus/kernel/wakelock_profiler kernel/msm-4.19/drivers/soc/oplus/owakelock
+          ln -sfn ../../../../../vendor/oplus/kernel/wakelock_profiler/oplus_wakelock_profiler.h kernel/msm-4.19/include/soc/oplus/oplus_wakelock_profiler.h
           cp -a _prop/kernel/msm-4.19/techpack/. kernel/msm-4.19/techpack/
           rm -rf _prop
           cd kernel/msm-4.19
@@ -54,7 +57,7 @@ jobs:
             fi
           done
           echo "--- key symlink checks ---"
-          for p in block/uxio_first fs/erofs fs/exfat techpack/camera arch/arm64/boot/dts/vendor; do
+          for p in block/uxio_first fs/erofs fs/exfat techpack/camera arch/arm64/boot/dts/vendor drivers/soc/oplus/owakelock include/soc/oplus/oplus_wakelock_profiler.h; do
             printf '%-42s %s\n' "$p" "$( [ -e "$p" ] && echo OK || echo BROKEN )"
           done
           echo "--- 19125 dts ---"
