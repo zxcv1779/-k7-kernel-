@@ -1,8 +1,10 @@
 #!/bin/sh
 # K7 (PCLM50) mainline bring-up initramfs init
-# 职责：挂基础文件系统 -> 起 USB gadget (ttyGS0 串口 + usb0 网卡) -> 上 telnetd -> ttyGS0 上开 shell
+# 职责：挂基础文件系统 -> 起 USB gadget (ttyGS0 串口 + usb0 网卡) -> 上 telnetd -> ttyGS0/ttyMSM0 上开 shell
+# 诊断：banner 后打印 /proc/partitions、UDC、dmesg 里的 probe 结果（失败也看得到）
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
+export HOME=/root
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
@@ -19,6 +21,14 @@ banner "boot"
 cat /proc/version
 if [ -r /proc/device-tree/model ]; then tr -d '\0' < /proc/device-tree/model; echo; fi
 echo "cmdline: $(cat /proc/cmdline)"
+
+# ---------- 诊断：存储/控制器枚举 ----------
+echo "--- /proc/partitions ---"
+cat /proc/partitions 2>/dev/null || true
+echo "--- UDC ---"
+ls /sys/class/udc 2>/dev/null || echo "(no UDC -- dwc3 probe failed?)"
+echo "--- probe 摘要 ---"
+dmesg 2>/dev/null | grep -iE 'dwc3|usb|phy|ufs|rpmh|gcc|clock.*sm7250|qcom' | tail -30 || true
 
 # ---------- USB gadget: acm(串口) + ecm(虚拟网卡) ----------
 mount -t configfs none /sys/kernel/config 2>/dev/null
@@ -39,7 +49,13 @@ if [ -d /sys/kernel/config/usb_gadget ]; then
   [ -e "$G/configs/c.1/ecm.usb0" ] || ln -s "$G/functions/ecm.usb0" "$G/configs/c.1/ecm.usb0"
   UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
   echo "UDC=$UDC"
-  [ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
+  if [ -n "$UDC" ]; then
+    echo "$UDC" > "$G/UDC" && echo "gadget bound to $UDC" || echo "gadget bind FAILED"
+  else
+    echo "no UDC, skip gadget bind"
+  fi
+else
+  echo "configfs not mounted / no usb_gadget dir"
 fi
 
 sleep 1
@@ -50,6 +66,8 @@ if ip link show usb0 >/dev/null 2>&1; then
   ip addr add 192.168.42.1/24 dev usb0 2>/dev/null
   echo "usb0 ready: 192.168.42.1/24 -> telnet 192.168.42.1"
   telnetd -l /bin/sh -F -p 23 &
+else
+  echo "usb0 not present"
 fi
 
 # ---------- shell on ttyGS0 (USB 串口，电脑端 /dev/ttyACM0) ----------
@@ -58,6 +76,15 @@ if [ -c /dev/ttyGS0 ]; then
   setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1' &
 fi
 
+# ---------- shell on 物理调试串口（若接了 UART）/ 虚拟 console ----------
+for tty in /dev/ttyMSM0 /dev/ttyS0 /dev/console; do
+  if [ -c "$tty" ]; then
+    echo "rescue shell on $tty"
+    setsid sh -c "exec sh -i <$tty >$tty 2>&1" &
+  fi
+done
+
 banner "ready"
+echo "threads: $(ps | wc -l) processes; block: $(ls /dev/sd* /dev/mmcblk* 2>/dev/null | tr '\n' ' ')"
 
 while true; do sleep 3600; done
