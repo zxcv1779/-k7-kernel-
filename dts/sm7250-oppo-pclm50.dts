@@ -78,10 +78,63 @@
 		drive-strength = <2>;
 		bias-disable;
 	};
+	/*
+	 * sm7250.dtsi 的 i2c0/1/4/6/8/9/10/11 节点（均 disabled）在 pinctrl-0 里
+	 * 引用了这些标签，dtc 在编译期要求标签存在；引脚按 picasso 模板补齐，
+	 * 只要节点保持 disabled 就不会被实际配置。
+	 */
+	qup_i2c0_default: qup-i2c0-default {
+		pins = "gpio42", "gpio43";
+		function = "qup00";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c1_default: qup-i2c1-default {
+		pins = "gpio0", "gpio1";
+		function = "qup01";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c4_default: qup-i2c4-default {
+		pins = "gpio31", "gpio32";
+		function = "qup04";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c6_default: qup-i2c6-default {
+		pins = "gpio59", "gpio60";
+		function = "qup10";
+		drive-strength = <2>;
+		bias-disable;
+	};
 	/* Goodix GT9886 touch: i2c7 (QUP1 SE1) gpio6/7, int gpio9, reset gpio8 */
 	qup_i2c7_default: qup-i2c7-default {
 		pins = "gpio6", "gpio7";
 		function = "qup11";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c8_default: qup-i2c8-default {
+		pins = "gpio49", "gpio50";
+		function = "qup12";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c9_default: qup-i2c9-default {
+		pins = "gpio46", "gpio47";
+		function = "qup13";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c10_default: qup-i2c10-default {
+		pins = "gpio53", "gpio54";
+		function = "qup14";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	qup_i2c11_default: qup-i2c11-default {
+		pins = "gpio108", "gpio109";
+		function = "qup15";
 		drive-strength = <2>;
 		bias-disable;
 	};
