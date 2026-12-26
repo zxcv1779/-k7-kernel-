@@ -45,14 +45,23 @@ def main():
 
     # ---------------------------------------------------------------- new files
     for rel in ("arch/arm64/boot/dts/qcom/sm7250.dtsi",
-                "arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dts"):
+                "arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dts",
+                "arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dts"):
         name = rel.rsplit("/", 1)[1]
         open(os.path.join(root, rel), "w", encoding="utf-8").write(
             open(os.path.join(FILES, name), encoding="utf-8").read())
     edit(root, "arch/arm64/boot/dts/qcom/Makefile",
          "dtb-$(CONFIG_ARCH_QCOM)\t+= sm8250-mtp.dtb\n",
          "dtb-$(CONFIG_ARCH_QCOM)\t+= sm8250-mtp.dtb\n"
-         "dtb-$(CONFIG_ARCH_QCOM)\t+= sm7250-oppo-pclm50.dtb\n")
+         "dtb-$(CONFIG_ARCH_QCOM)\t+= sm7250-oppo-pclm50.dtb\n"
+         "dtb-$(CONFIG_ARCH_QCOM)\t+= sm7250-oppo-pclm50-gpu.dtb\n")
+
+    # K7 minimal PM7250B SMB5 charger bring-up driver (always built-in)
+    open(os.path.join(root, "drivers/power/supply/qcom_smb5_k7.c"), "w", encoding="utf-8").write(
+        open(os.path.join(FILES, "qcom_smb5_k7.c"), encoding="utf-8").read())
+    edit(root, "drivers/power/supply/Makefile",
+         "obj-$(CONFIG_CHARGER_QCOM_SMBB)\t+= qcom_smbb.o\n",
+         "obj-$(CONFIG_CHARGER_QCOM_SMBB)\t+= qcom_smbb.o\nobj-y\t\t\t\t+= qcom_smb5_k7.o\n")
 
     os.makedirs(os.path.join(root, "include/dt-bindings/clock"), exist_ok=True)
     for dst, srcf in (

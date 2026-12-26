@@ -4,6 +4,7 @@
 set -uo pipefail
 WS="${GITHUB_WORKSPACE:-$PWD}"
 cd "$WS"
+K7_GPU_DTB="${K7_GPU_DTB:-sm7250-oppo-pclm50-gpu.dtb}"
 mkdir -p "$WS/art"
 SUMMARY="$WS/art/build-summary.log"
 : > "$SUMMARY"
@@ -18,14 +19,18 @@ publish() {
   if [ -f boot.img ]; then
     mkdir -p k510/out
     cp -f boot.img k510/out/boot.img 2>/dev/null || true
+    cp -f boot-gpu.img k510/out/boot-gpu.img 2>/dev/null || true
     cp -f "art/${K7_DTB}" k510/out/ 2>/dev/null || true
+    cp -f "art/${K7_GPU_DTB}" k510/out/ 2>/dev/null || true
     cp -f initramfs.cpio.gz k510/out/ 2>/dev/null || true
     cp -f "$KOUT/System.map" k510/out/System.map 2>/dev/null || true
-    ( cd k510/out && sha256sum boot.img initramfs.cpio.gz "${K7_DTB}" > SHA256SUMS.txt 2>/dev/null || true )
+    ( cd k510/out && sha256sum boot.img boot-gpu.img initramfs.cpio.gz "${K7_DTB}" "${K7_GPU_DTB}" > SHA256SUMS.txt 2>/dev/null || true )
   fi
+  git checkout -- initramfs/init >/dev/null 2>&1 || true
   git add -A k510 >/dev/null 2>&1 || true
   git -c user.name=github-actions -c user.email=actions@github.com \
       commit -m "ci(5.10): build log + unpacked k510 files [skip ci]" >/dev/null 2>&1 || true
+  git rebase --abort >/dev/null 2>&1 || true
   git pull --rebase -q origin main >/dev/null 2>&1 || true
   git push -q origin HEAD:main >/dev/null 2>&1 || true
 }
@@ -75,14 +80,14 @@ fi
 
 say "== [4/8] build Image + dtb (this is the long step) =="
 export LC_ALL=C LANG=C
-make -k O="$KOUT" ARCH=arm64 -j"$(nproc)" Image "qcom/${K7_DTB}" 2>&1 | tee "$LOG" || true
+make -k O="$KOUT" ARCH=arm64 -j"$(nproc)" Image "qcom/${K7_DTB}" "qcom/${K7_GPU_DTB}" 2>&1 | tee "$LOG" || true
 {
   echo "========== KERNEL BUILD: ERRORS SUMMARIES =========="
   grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous|ERROR|Warning \(' "$LOG" | head -120 || true
   echo "========== KERNEL BUILD: TAIL 60 =========="
   tail -60 "$LOG"
   echo "========== ARTIFACT PROBE =========="
-  ls -l "$KOUT/arch/arm64/boot/Image" "$KOUT/arch/arm64/boot/dts/qcom/${K7_DTB}" 2>&1 || true
+  ls -l "$KOUT/arch/arm64/boot/Image" "$KOUT/arch/arm64/boot/dts/qcom/${K7_DTB}" "$KOUT/arch/arm64/boot/dts/qcom/${K7_GPU_DTB}" 2>&1 || true
 } | tee -a "$SUMMARY"
 cp -f "$LOG" "$WS/art/build.log" 2>/dev/null || true
 ccache -s | tee -a "$SUMMARY" || true
@@ -104,6 +109,13 @@ if curl -fsSL -m 240 -o /tmp/alpine.tar.gz "$ALPINE_TAR"; then
   cp initramfs/init /tmp/irfs/init && chmod +x /tmp/irfs/init
   mkdir -p /tmp/irfs/usr/bin
   [ -x fbkbd ] && cp fbkbd /tmp/irfs/usr/bin/fbkbd && chmod +x /tmp/irfs/usr/bin/fbkbd
+  if [ -d k510/firmware ]; then
+    mkdir -p /tmp/irfs/lib/firmware/qcom
+    find k510/firmware -maxdepth 2 -type f ! -name 'README*' -exec cp {} /tmp/irfs/lib/firmware/qcom/ \;
+    cp /tmp/irfs/lib/firmware/qcom/* /tmp/irfs/lib/firmware/ 2>/dev/null || true
+    echo "--- packed firmware ---" | tee -a "$SUMMARY"
+    ls -l /tmp/irfs/lib/firmware/qcom/ | tee -a "$SUMMARY" || true
+  fi
   rm -rf /tmp/irfs/var/cache/apk/*
   ( cd /tmp/irfs && find . | cpio -o -H newc 2>/dev/null | gzip -9 ) > initramfs.cpio.gz
   ls -l initramfs.cpio.gz | tee -a "$SUMMARY" || true
@@ -123,6 +135,19 @@ if [ -f "$KOUT/arch/arm64/boot/Image" ] && [ -f "$KOUT/arch/arm64/boot/dts/qcom/
     --cmdline "$K7_CMDLINE" \
     -o boot.img 2>&1 | tee -a "$SUMMARY" || true
   ls -l boot.img 2>&1 | tee -a "$SUMMARY" || true
+  if [ -f "$KOUT/arch/arm64/boot/dts/qcom/${K7_GPU_DTB}" ]; then
+    python3 /tmp/mkb/mkbootimg.py \
+      --kernel "$KOUT/arch/arm64/boot/Image" \
+      --ramdisk initramfs.cpio.gz \
+      --dtb "$KOUT/arch/arm64/boot/dts/qcom/${K7_GPU_DTB}" \
+      --base 0x00000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 \
+      --tags_offset 0x00000100 --pagesize 4096 --header_version 2 \
+      --cmdline "$K7_CMDLINE" \
+      -o boot-gpu.img 2>&1 | tee -a "$SUMMARY" || true
+    ls -l boot-gpu.img 2>&1 | tee -a "$SUMMARY" || true
+  else
+    say "WARN: boot-gpu.img skipped (missing ${K7_GPU_DTB})"
+  fi
 else
   say "WARN: boot.img skipped (missing Image/dtb/initramfs)"
 fi
@@ -130,14 +155,15 @@ fi
 say "== [8/8] collect artifacts =="
 cp "$KOUT/arch/arm64/boot/Image" art/ 2>/dev/null || true
 cp "$KOUT/arch/arm64/boot/dts/qcom/${K7_DTB}" art/ 2>/dev/null || true
+cp "$KOUT/arch/arm64/boot/dts/qcom/${K7_GPU_DTB}" art/ 2>/dev/null || true
 cp "$KOUT/.config" art/config.txt 2>/dev/null || true
 cp "$KOUT/System.map" art/ 2>/dev/null || true
 cp "$KOUT/Module.symvers" art/ 2>/dev/null || true
-cp initramfs.cpio.gz boot.img fbkbd art/ 2>/dev/null || true
+cp initramfs.cpio.gz boot.img boot-gpu.img fbkbd art/ 2>/dev/null || true
 ls -la art | tee -a "$SUMMARY"
 
 if [ -f art/Image ] && [ -f "art/${K7_DTB}" ] && [ -f art/boot.img ]; then
-  say "RESULT: OK (Image + ${K7_DTB} + boot.img)"
+  say "RESULT: OK (Image + ${K7_DTB} + boot.img + boot-gpu=${K7_GPU_DTB})"
   exit 0
 else
   say "RESULT: INCOMPLETE"
