@@ -54,6 +54,28 @@ jobs:
           tar -xzf /tmp/k510.tar.gz -C .
           chmod +x k510/build.sh
           ls -la k510 k510/files
+      - name: Fetch run4 patch + Adreno/ZAP firmware
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/patch_r4.py https://aka.doubaocdn.com/s/BZ5fB6X7bl
+          echo "edd4ba7d5fef770a4bd83739590db701f1ff4c129d5e11f87ed7be77178bfbe8  /tmp/patch_r4.py" | sha256sum -c -
+          python3 /tmp/patch_r4.py
+          mkdir -p k510/firmware
+          curl -fsSL --retry 3 -o k510/firmware/a650_sqe.fw https://aka.doubaocdn.com/s/wVA96Vn1HI
+          curl -fsSL --retry 3 -o k510/firmware/a650_gmu.bin https://aka.doubaocdn.com/s/3hGXEqm4iQ
+          curl -fsSL --retry 3 -o k510/firmware/a620_zap.mdt https://aka.doubaocdn.com/s/ZwSgcXxCBv
+          curl -fsSL --retry 3 -o k510/firmware/a620_zap.b00 https://aka.doubaocdn.com/s/A87ygtMmfK
+          curl -fsSL --retry 3 -o k510/firmware/a620_zap.b01 https://aka.doubaocdn.com/s/SqF96lziXN
+          curl -fsSL --retry 3 -o k510/firmware/a620_zap.b02 https://aka.doubaocdn.com/s/V7PLAVLADG
+          sha256sum -c <<'SUMS'
+          93a44b0d521baaab7a281eb93f457dfb1602c348859fc86ebc22ceec1e35f705  k510/firmware/a650_sqe.fw
+          df79fa8482fcc7587bb239b9c9e2b24bce4729893b990fe3f82b30da8175b01c  k510/firmware/a650_gmu.bin
+          301fd3c726097b4a2d18a9a38a6fe0f76ff5348f540237c58484cb18152fc469  k510/firmware/a620_zap.mdt
+          ec9b9d5a67456384809624b14a00d15d36297e5f2e75728504cd872bc95e0947  k510/firmware/a620_zap.b00
+          a77df2e1bc16c590b1df50e486cfb31a1a8d5024a60b7f187d9fff9b4f8ecbfd  k510/firmware/a620_zap.b01
+          5a4de8ad881b57d64c3697b1078ce012fb47300d914a32c50522da762e2f2bd8  k510/firmware/a620_zap.b02
+          SUMS
+          ls -l k510/firmware
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
