@@ -48,65 +48,21 @@ jobs:
             flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
             device-tree-compiler python3 rsync lz4 zstd ccache xz-utils
           aarch64-linux-gnu-gcc --version | head -1
-      - name: Unpack k510 payload
+      - name: Verify tracked K7 sources + apply run7 touch firmware patch
         run: |
-          base64 -d k510/payload.b64 > /tmp/k510.tar.gz
-          tar -xzf /tmp/k510.tar.gz -C .
+          set -e
           chmod +x k510/build.sh
-          ls -la k510 k510/files
-      - name: Fetch run4 patch + Adreno/ZAP firmware
-        run: |
-          set -e
-          curl -fsSL --retry 3 -o /tmp/patch_r4.py https://aka.doubaocdn.com/s/BZ5fB6X7bl
-          echo "edd4ba7d5fef770a4bd83739590db701f1ff4c129d5e11f87ed7be77178bfbe8  /tmp/patch_r4.py" | sha256sum -c -
-          python3 /tmp/patch_r4.py
-          mkdir -p k510/firmware
-          curl -fsSL --retry 3 -o k510/firmware/a650_sqe.fw https://aka.doubaocdn.com/s/wVA96Vn1HI
-          curl -fsSL --retry 3 -o k510/firmware/a650_gmu.bin https://aka.doubaocdn.com/s/3hGXEqm4iQ
-          curl -fsSL --retry 3 -o k510/firmware/a620_zap.mdt https://aka.doubaocdn.com/s/ZwSgcXxCBv
-          curl -fsSL --retry 3 -o k510/firmware/a620_zap.b00 https://aka.doubaocdn.com/s/A87ygtMmfK
-          curl -fsSL --retry 3 -o k510/firmware/a620_zap.b01 https://aka.doubaocdn.com/s/SqF96lziXN
-          curl -fsSL --retry 3 -o k510/firmware/a620_zap.b02 https://aka.doubaocdn.com/s/V7PLAVLADG
-          sha256sum -c <<'SUMS'
-          93a44b0d521baaab7a281eb93f457dfb1602c348859fc86ebc22ceec1e35f705  k510/firmware/a650_sqe.fw
-          df79fa8482fcc7587bb239b9c9e2b24bce4729893b990fe3f82b30da8175b01c  k510/firmware/a650_gmu.bin
-          301fd3c726097b4a2d18a9a38a6fe0f76ff5348f540237c58484cb18152fc469  k510/firmware/a620_zap.mdt
-          ec9b9d5a67456384809624b14a00d15d36297e5f2e75728504cd872bc95e0947  k510/firmware/a620_zap.b00
-          a77df2e1bc16c590b1df50e486cfb31a1a8d5024a60b7f187d9fff9b4f8ecbfd  k510/firmware/a620_zap.b01
-          5a4de8ad881b57d64c3697b1078ce012fb47300d914a32c50522da762e2f2bd8  k510/firmware/a620_zap.b02
-          SUMS
-          ls -l k510/firmware
-      - name: Fetch run5 patch (PM7250B SMB5 minimal charger)
-        run: |
-          set -e
-          curl -fsSL --retry 3 -o /tmp/patch_r5.py https://aka.doubaocdn.com/s/d1GgAyWgoe
-          echo "ca90244bc1e622d099dfbc7e88d384d0cae601e1f9f51b6a69854ea12bb690c5  /tmp/patch_r5.py" | sha256sum -c -
-          python3 /tmp/patch_r5.py
-          grep -n "pm7250b: pmic@2" k510/files/sm7250.dtsi
-          grep -n "qcom_smb5_k7" k510/apply.py
-          grep -n "QCOM_SPMI_ADC5" k510/k7-510.fragment
-      - name: Fetch run6 patch (Novatek NT36672C SPI touch) + touch firmware
-        run: |
-          set -e
-          curl -fsSL --retry 3 -o /tmp/patch_r6.py https://aka.doubaocdn.com/s/9vh0RzG11T
-          echo "4d1b86f3adc6de31b3ce69e46d7ac11adac73a8593eebe7cb17b132a1671c8a8  /tmp/patch_r6.py" | sha256sum -c -
-          python3 /tmp/patch_r6.py
-          mkdir -p k510/firmware
-          curl -fsSL --retry 3 -o k510/firmware/nt36672c.bin https://aka.doubaocdn.com/s/vijPeznP7W
-          echo "76fe35cf53a2e673bf38d983c0af6db4d405d5c6d67ae41b129f2def470f8838  k510/firmware/nt36672c.bin" | sha256sum -c -
           grep -n "nt36672c_k7" k510/apply.py
           grep -n "spi7: spi@984000" k510/files/sm7250.dtsi
-          grep -n "novatek,nf_nt36672c" k510/files/sm7250-oppo-pclm50.dts
-          grep -n "SPI_QCOM_GENI" k510/k7-510.fragment
-      - name: Fetch run7 patch (NT36672C firmware download + FW_LOADER)
-        run: |
-          set -e
-          curl -fsSL --retry 3 -o /tmp/patch_r7.py https://aka.doubaocdn.com/s/dkrlycB7Ba
+          grep -n "qcom_smb5_k7" k510/apply.py
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o /tmp/patch_r7.py https://aka.doubaocdn.com/s/dkrlycB7Ba
           echo "e7c4af2cdaa7cfc7a1de496de0dc34ff635adcd81c6cd54f5d4693fc66dbec4d  /tmp/patch_r7.py" | sha256sum -c -
           python3 /tmp/patch_r7.py
           grep -n "k7_nvt_download_fw" k510/files/nt36672c_k7.c
-          grep -n "firmware-name" k510/files/sm7250-oppo-pclm50.dts
+          grep -n "firmware-name" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
           grep -n "CONFIG_FW_LOADER" k510/k7-510.fragment
+          ls -l k510/firmware/nt36672c.bin k510/firmware/a650_sqe.fw k510/firmware/a650_gmu.bin
+          echo "76fe35cf53a2e673bf38d983c0af6db4d405d5c6d67ae41b129f2def470f8838  k510/firmware/nt36672c.bin" | sha256sum -c -
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
