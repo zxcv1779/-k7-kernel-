@@ -1,14 +1,16 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编 v6：
-#   v5 基础上：编译 fbkbd（帧缓冲虚拟键盘）并打进 initramfs；cmdline 加 console=tty1 + fbcon=rotate:1（横屏）。
-#   v5：构建目录 O=../kout 移出源码树 + ccache；K7 dts 加 USB0 / UFS 节点；init 带 probe 诊断。
+# 主线 Linux 内核云编 v7：
+#   内核源切到 sm7250-mainline/linux_kernel master（含 dispcc-sm7250 / pinctrl-sm7250 / DPU 6.1 catalog /
+#   DSI reparent / GCC 偏移审计 / SM7250 板级 dtsi），不再打 patchew mbox。
+#   K7 board dts 基于其 sm7250.dtsi；开启 mdss/mdp/dsi0 + AMS641RW01 面板 + UFS/USB + fbcon 横屏 + fbkbd 虚拟键盘。
+#   v6：编译 fbkbd 并打进 initramfs；cmdline 加 console=tty1 fbcon=rotate:1。
 
 on:
   workflow_dispatch:
     inputs:
       kernel_ref:
-        description: '主线内核 ref（branch/tag）'
+        description: '内核 ref（branch/tag）'
         default: 'master'
         required: true
       defconfig:
@@ -39,11 +41,11 @@ env:
   CCACHE_DIR: /home/runner/.ccache
   CCACHE_MAXSIZE: 2G
   KOUT: ${{ github.workspace }}/kout
-  SM7250_MBOX_URL: https://patchew.org/linux/20261206-sm7250-v18-0-954befb935bb@gmail.com/mbox
-  SM7250_MBOX_LORE: https://lore.kernel.org/all/20261206-sm7250-v18-0-954befb935bb@gmail.com/t.mbox.gz
+  K7_SRC_REPO: https://github.com/sm7250-mainline/linux_kernel.git
+  K7_SRC_REF: master
   K7_DTB: sm7250-oppo-pclm50.dtb
   ALPINE_TAR: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz
-  K7_CMDLINE: "earlycon=msm_geni_serial,0x988000 console=ttyMSM0,115200n8 console=tty1 fbcon=rotate:1 loglevel=8 ignore_loglevel keep_bootcon"
+  K7_CMDLINE: "earlycon=qcom_geni,0x888000 console=ttyMSM0,115200n8 console=tty1 fbcon=rotate:1 loglevel=8 ignore_loglevel keep_bootcon clk_ignore_unused pd_ignore_unused regulator_ignore_unused"
 
 jobs:
   build:
@@ -79,58 +81,37 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: kernel
-          key: mainline-k7-src-${{ inputs.kernel_ref || 'master' }}-${{ github.run_number }}
+          key: mainline-k7-src-sm7250-${{ github.run_number }}
           restore-keys: |
-            mainline-k7-src-${{ inputs.kernel_ref || 'master' }}-
+            mainline-k7-src-sm7250-
 
-      - name: 拉取/更新主线内核
+      - name: 拉取/更新 K7 主线内核（sm7250-mainline/linux_kernel）
         run: |
-          REF="${{ inputs.kernel_ref || 'master' }}"
           if [ -d kernel/.git ]; then
             echo "缓存命中源码树，fetch 更新"
             cd kernel
-            git fetch --depth 1 origin "$REF" || git fetch origin "$REF" || true
+            git remote set-url origin "$K7_SRC_REPO"
+            git fetch --depth 1 origin "$K7_SRC_REF" || true
             git reset --hard FETCH_HEAD
             git clean -fdxq
           else
             rm -rf kernel
-            git clone --depth 1 --single-branch --branch "$REF" \
-              https://github.com/torvalds/linux.git kernel \
-              || git clone --depth 1 --single-branch --branch "$REF" \
-                https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git kernel
+            git clone --depth 1 --single-branch --branch "$K7_SRC_REF" "$K7_SRC_REPO" kernel
             cd kernel
           fi
           echo "KERNEL_HEAD=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          test -f drivers/clk/qcom/dispcc-sm7250.c || { echo "::error::dispcc-sm7250.c missing in base tree"; exit 1; }
           df -h .
           ccache -M "$CCACHE_MAXSIZE" || true
           ccache -z || true
 
-      - name: 应用 SM7250 补丁（逐个尝试，已合入的跳过）
+      - name: 本地补丁（patches/mainline，可选）
         run: |
           cd kernel
-          rm -rf /tmp/pm && mkdir -p /tmp/pm
           shopt -s nullglob
           for p in ../patches/mainline/*.patch; do
             if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(repo) $p"; else echo "SKIP(repo) $p"; fi
           done
-          if [ ! -f arch/arm64/boot/dts/qcom/sm7250.dtsi ]; then
-            for attempt in 1 2 3; do
-              if curl -fsSL -m 120 "$SM7250_MBOX_URL" -o /tmp/pm_sm7250.mbox && [ "$(stat -c %s /tmp/pm_sm7250.mbox)" -gt 50000 ]; then
-                echo "patchew mbox 下载成功"; break
-              fi
-              echo "patchew 失败，试 lore ($attempt)"
-              curl -fsSL -m 120 "$SM7250_MBOX_LORE" -o /tmp/pm_sm7250.mbox.gz && gunzip -c /tmp/pm_sm7250.mbox.gz > /tmp/pm_sm7250.mbox && break
-              sleep 5
-            done
-            python3 ../scripts/split_mbox.py /tmp/pm_sm7250.mbox /tmp/pm
-            for p in /tmp/pm/*.patch; do
-              if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(mbox) $p"; else echo "SKIP(mbox) $p（大概率已被主线合入）"; fi
-            done
-          fi
-          test -f arch/arm64/boot/dts/qcom/sm7250.dtsi || { echo "::error::sm7250.dtsi 未生成，补丁全部失败"; exit 1; }
-          echo "----- 当前改动文件 -----"
-          git status --short | head -20
-          head -3 arch/arm64/boot/dts/qcom/sm7250.dtsi
 
       - name: 注入 K7 board dts
         run: |
@@ -160,7 +141,7 @@ jobs:
           fi
           make O="$KOUT" ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|CONFIG_DRM_MSM=|CONFIG_FRAMEBUFFER_CONSOLE=|CONFIG_VT=|CONFIG_INPUT_UINPUT=|LOCALVERSION=' "$KOUT/.config" || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_QCOM_GENI_SE|CONFIG_SM_DISPCC_7250|CONFIG_PINCTRL_SM7250|CONFIG_QCOM_PDC=|CONFIG_SPMI=|CONFIG_DRM_MSM=|CONFIG_DRM_PANEL_SAMSUNG_S6E3FC2X01|CONFIG_QCOM_SMEM=|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|CONFIG_FRAMEBUFFER_CONSOLE=|CONFIG_VT=|CONFIG_INPUT_UINPUT=|LOCALVERSION=' "$KOUT/.config" || true
 
       - name: 编译 Image + K7 dtb
         run: |
@@ -228,7 +209,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: kernel
-          key: mainline-k7-src-${{ inputs.kernel_ref || 'master' }}-${{ github.run_number }}
+          key: mainline-k7-src-sm7250-${{ github.run_number }}
 
       - name: 收集产物
         run: |
