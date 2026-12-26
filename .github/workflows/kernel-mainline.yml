@@ -1,16 +1,10 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编 v7：
-#   内核源切到 sm7250-mainline/linux_kernel master（含 dispcc-sm7250 / pinctrl-sm7250 / DPU 6.1 catalog /
-#   DSI reparent / GCC 偏移审计 / SM7250 板级 dtsi），不再打 patchew mbox。
-#   K7 board dts 基于其 sm7250.dtsi；开启 mdss/mdp/dsi0 + AMS641RW01 面板 + UFS/USB + fbcon 横屏 + fbkbd 虚拟键盘。
-#   v6：编译 fbkbd 并打进 initramfs；cmdline 加 console=tty1 fbcon=rotate:1。
-
 on:
   workflow_dispatch:
     inputs:
       kernel_ref:
-        description: '内核 ref（branch/tag）'
+        description: '主线内核 ref（branch/tag）'
         default: 'master'
         required: true
       defconfig:
@@ -105,13 +99,17 @@ jobs:
           ccache -M "$CCACHE_MAXSIZE" || true
           ccache -z || true
 
-      - name: 本地补丁（patches/mainline，可选）
+      - name: 本地补丁（patches/mainline + avicii GT9886 触屏驱动）
         run: |
           cd kernel
           shopt -s nullglob
           for p in ../patches/mainline/*.patch; do
             if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(repo) $p"; else echo "SKIP(repo) $p"; fi
           done
+          # Goodix GT9886 touchscreen driver (OnePlus Nord, same SM7250 reference design)
+          if curl -fsSL -o /tmp/avicii-touch.patch https://raw.githubusercontent.com/lazybrar/avicii-mainline/main/patches/10-touch.patch; then
+            if git apply --whitespace=nowarn /tmp/avicii-touch.patch; then echo "applied(avicii) touch patch"; else echo "WARN: avicii touch patch failed to apply"; fi
+          else echo "WARN: cannot fetch avicii touch patch"; fi
 
       - name: 注入 K7 board dts
         run: |
@@ -141,7 +139,7 @@ jobs:
           fi
           make O="$KOUT" ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_QCOM_GENI_SE|CONFIG_SM_DISPCC_7250|CONFIG_PINCTRL_SM7250|CONFIG_QCOM_PDC=|CONFIG_SPMI=|CONFIG_DRM_MSM=|CONFIG_DRM_PANEL_SAMSUNG_S6E3FC2X01|CONFIG_QCOM_SMEM=|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|CONFIG_FRAMEBUFFER_CONSOLE=|CONFIG_VT=|CONFIG_INPUT_UINPUT=|LOCALVERSION=' "$KOUT/.config" || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|CONFIG_DRM_PANEL_SAMSUNG|CONFIG_TOUCHSCREEN_GOODIX|CONFIG_I2C_QCOM_GENI|LOCALVERSION=' "$KOUT/.config" || true
 
       - name: 编译 Image + K7 dtb
         run: |
