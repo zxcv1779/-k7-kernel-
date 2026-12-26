@@ -85,6 +85,19 @@ jobs:
           grep -n "pm7250b: pmic@2" k510/files/sm7250.dtsi
           grep -n "qcom_smb5_k7" k510/apply.py
           grep -n "QCOM_SPMI_ADC5" k510/k7-510.fragment
+      - name: Fetch run6 patch (Novatek NT36672C SPI touch) + touch firmware
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/patch_r6.py https://aka.doubaocdn.com/s/9vh0RzG11T
+          echo "4d1b86f3adc6de31b3ce69e46d7ac11adac73a8593eebe7cb17b132a1671c8a8  /tmp/patch_r6.py" | sha256sum -c -
+          python3 /tmp/patch_r6.py
+          mkdir -p k510/firmware
+          curl -fsSL --retry 3 -o k510/firmware/nt36672c.bin https://aka.doubaocdn.com/s/vijPeznP7W
+          echo "76fe35cf53a2e673bf38d983c0af6db4d405d5c6d67ae41b129f2def470f8838  k510/firmware/nt36672c.bin" | sha256sum -c -
+          grep -n "nt36672c_k7" k510/apply.py
+          grep -n "spi7: spi@984000" k510/files/sm7250.dtsi
+          grep -n "novatek,nf_nt36672c" k510/files/sm7250-oppo-pclm50.dts
+          grep -n "SPI_QCOM_GENI" k510/k7-510.fragment
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
