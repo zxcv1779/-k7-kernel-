@@ -28,6 +28,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "font8x16.h"
@@ -540,11 +541,29 @@ int main(int argc, char **argv)
 	memset(mt_slot_x, -1, sizeof(mt_slot_x));
 	memset(mt_slot_y, -1, sizeof(mt_slot_y));
 
+	/*
+	 * fbcon redraws the console text directly into /dev/fb0 and will
+	 * overwrite the on-screen keyboard when the shell prints or scrolls.
+	 * Redraw the keyboard periodically (and after touch handling) so it
+	 * stays visible on top of the fbcon text stream.
+	 */
+	struct timespec last_draw;
+	clock_gettime(CLOCK_MONOTONIC, &last_draw);
+
 	while (!stop_req) {
 		struct pollfd pfd = { .fd = touchdev_g.fd, .events = POLLIN };
-		int pr = poll(&pfd, touchdev_g.fd >= 0 ? 1 : 0, 1000);
-		if (pr <= 0)
+		int pr = poll(&pfd, touchdev_g.fd >= 0 ? 1 : 0, 150);
+		struct timespec now_ts;
+		clock_gettime(CLOCK_MONOTONIC, &now_ts);
+		long since_ms = (now_ts.tv_sec - last_draw.tv_sec) * 1000L +
+				(now_ts.tv_nsec - last_draw.tv_nsec) / 1000000L;
+		if (pr <= 0) {
+			if (since_ms >= 200) {
+				draw_keyboard();
+				last_draw = now_ts;
+			}
 			continue;
+		}
 		struct input_event evs[64];
 		ssize_t n = read(touchdev_g.fd, evs, sizeof(evs));
 		if (n <= 0)
@@ -598,6 +617,10 @@ int main(int argc, char **argv)
 					}
 				}
 			}
+		}
+		if (since_ms >= 200) {
+			draw_keyboard();
+			last_draw = now_ts;
 		}
 	}
 	if (uinput_fd >= 0) {
