@@ -22,7 +22,7 @@ on:
       - 'scripts/**'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: mainline-k7
@@ -56,7 +56,8 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
-            device-tree-compiler python3 rsync lz4 zstd ccache
+            device-tree-compiler python3 rsync lz4 zstd ccache \
+            libc6-dev-arm64-cross linux-libc-dev-arm64-cross
           aarch64-linux-gnu-gcc --version | head -1
           ccache --version | head -1
           git config --global user.name  "github-actions"
@@ -165,12 +166,22 @@ jobs:
 
       - name: 编译 fbkbd（帧缓冲虚拟键盘，aarch64 静态）
         run: |
-          set -e
-          python3 scripts/gen_font.py kernel/lib/fonts/font_8x16.c tools/fbkbd/font8x16.h
-          aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -o fbkbd tools/fbkbd/fbkbd.c -I tools/fbkbd
-          aarch64-linux-gnu-strip fbkbd || true
-          file fbkbd || true
+          set -x
+          : > fbkd-build.log
+          python3 scripts/gen_font.py kernel/lib/fonts/font_8x16.c tools/fbkbd/font8x16.h 2>&1 | tee -a fbkd-build.log
+          aarch64-linux-gnu-gcc -print-file-name=libc.a 2>&1 | tee -a fbkd-build.log
+          if aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -o fbkbd tools/fbkbd/fbkbd.c -I tools/fbkbd 2>&1 | tee -a fbkd-build.log; then
+            echo "glibc-cross: OK" | tee -a fbkd-build.log
+          else
+            echo "glibc-cross failed; fallback to musl aarch64" | tee -a fbkd-build.log
+            curl -fsSL -m 240 -o /tmp/musl.tgz https://musl.cc/aarch64-linux-musl-cross.tgz
+            tar xzf /tmp/musl.tgz -C /tmp
+            /tmp/aarch64-linux-musl-cross/bin/aarch64-linux-musl-gcc -O2 -static -Wall -Wextra -o fbkbd tools/fbkbd/fbkbd.c -I tools/fbkbd 2>&1 | tee -a fbkd-build.log
+          fi
+          aarch64-linux-gnu-strip fbkbd 2>/dev/null || /tmp/aarch64-linux-musl-cross/bin/aarch64-linux-musl-strip fbkbd 2>/dev/null || true
+          file fbkbd 2>&1 | tee -a fbkd-build.log || true
           ls -l fbkbd
+          test -x fbkbd
 
       - name: 制作最小 initramfs（Alpine minirootfs + init + fbkbd）
         run: |
@@ -244,3 +255,13 @@ jobs:
           test -f art/${{ env.K7_DTB }} || { echo "::error::DTB_MISSING"; exit 1; }
           test -f art/boot.img || { echo "::error::BOOTIMG_MISSING"; exit 1; }
           echo "OK: Image + K7 dtb + boot.img + fbkbd 已产出"
+
+      - name: 回传 CI 日志到 ci-artifacts 分支（失败也做）
+        if: always()
+        continue-on-error: true
+        run: |
+          cp kernel/build.log build.log 2>/dev/null || true
+          ls -l build.log fbkd-build.log 2>/dev/null || true
+          git add -f build.log fbkd-build.log 2>/dev/null || true
+          git -c user.name=ci -c user.email=ci@local commit -m "ci: build logs run ${{ github.run_number }}" || true
+          git push -f origin HEAD:refs/heads/ci-artifacts
