@@ -20,6 +20,7 @@ on:
       - 'initramfs/**'
       - 'tools/**'
       - 'scripts/**'
+      - 'firmware/**'
 
 permissions:
   contents: write
@@ -47,7 +48,7 @@ jobs:
     timeout-minutes: 330
 
     steps:
-      - name: 检出本仓库（配置片段/dts/本地补丁）
+      - name: 检出本仓库（配置片段/dts/本地补丁/固件）
         uses: actions/checkout@v4
 
       - name: 安装依赖
@@ -183,7 +184,7 @@ jobs:
           ls -l fbkbd
           test -x fbkbd
 
-      - name: 制作最小 initramfs（Alpine minirootfs + init + fbkbd）
+      - name: 制作最小 initramfs（Alpine minirootfs + init + fbkbd + 可选 GPU 固件）
         run: |
           set -e
           curl -fsSL -m 240 -o /tmp/alpine.tar.gz "$ALPINE_TAR"
@@ -192,6 +193,12 @@ jobs:
           cp initramfs/init /tmp/irfs/init && chmod +x /tmp/irfs/init
           mkdir -p /tmp/irfs/usr/bin
           cp fbkbd /tmp/irfs/usr/bin/fbkbd && chmod +x /tmp/irfs/usr/bin/fbkbd
+          if [ -d firmware ]; then
+            mkdir -p /tmp/irfs/lib/firmware/qcom
+            find firmware -maxdepth 2 -type f ! -name 'README.md' -exec cp {} /tmp/irfs/lib/firmware/qcom/ \;
+            cp /tmp/irfs/lib/firmware/qcom/* /tmp/irfs/lib/firmware/ 2>/dev/null || true
+            echo "--- packed firmware ---"; ls -l /tmp/irfs/lib/firmware/qcom/ || true
+          fi
           rm -rf /tmp/irfs/var/cache/apk/*
           cd /tmp/irfs
           find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$GITHUB_WORKSPACE/initramfs.cpio.gz"
