@@ -42,15 +42,23 @@ jobs:
           cd kernel/msm-4.19
           cp "$GITHUB_WORKSPACE/k7-stock.config" ./k7-stock.config
           wc -l k7-stock.config
+          # OPPO closed-source module dirs referenced unconditionally by Kconfig/Makefile -> empty stubs
+          for u in net/oplus_modules; do
+            if [ ! -e "$u" ]; then
+              mkdir -p "$u"
+              printf '# stub: closed-source dir not in oppo-source\n' > "$u/Kconfig"
+              printf '# stub: closed-source dir not in oppo-source\n' > "$u/Makefile"
+              echo "stubbed $u"
+            fi
+          done
           echo "--- key symlink checks ---"
-          for p in block/uxio_first fs/erofs fs/exfat drivers/input/touchscreen/oplus_touchscreen arch/arm64/boot/dts/vendor techpack/camera; do
-            printf '%-45s -> %s ' "$p" "$(readlink "$p")"
-            if [ -e "$p" ]; then echo OK; else echo BROKEN; fi
+          for p in block/uxio_first fs/erofs fs/exfat techpack/camera arch/arm64/boot/dts/vendor; do
+            printf '%-42s %s\n' "$p" "$( [ -e "$p" ] && echo OK || echo BROKEN )"
           done
           echo "--- 19125 dts ---"
           ls arch/arm64/boot/dts/vendor/19125 2>/dev/null | head -5 || echo NO_19125_DTS
-          echo "BROKEN_COUNT=$(find -L . -type l 2>/dev/null | wc -l)"
-          find -L . -type l 2>/dev/null | grep -v Documentation | head -30
+          echo "BROKEN_COUNT=$(find -L . -type l 2>/dev/null | grep -v Documentation | wc -l)"
+          find -L . -type l 2>/dev/null | grep -v Documentation | head -20 || true
           ls techpack
 
       - name: Integrate SukiSU builtin (4.19 non-GKI)
@@ -87,7 +95,6 @@ jobs:
                   print('kpm access_ok compat applied')
           PY
           head -40 drivers/kernelsu/Kconfig
-          echo "--- hook into Kbuild/Kconfig ---"
           python3 - <<'PY'
           import io
           kc = 'drivers/Kconfig'
@@ -128,8 +135,6 @@ jobs:
               if n:
                   io.open(rg, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s2)
                   print('rootguard boot_state_exit disabled')
-              else:
-                  print('WARN boot_state_exit pattern not found')
           lp = 'lib/string.c'
           s = io.open(lp, encoding='utf-8', errors='surrogateescape').read()
           if 'char *stpcpy' not in s:
@@ -171,7 +176,7 @@ jobs:
           cd kernel/msm-4.19
           echo 'aW1wb3J0IGlvCnAgPSAna2VybmVsL21vZHVsZS5jJwpzID0gaW8ub3BlbihwLCBlbmNvZGluZz0ndXRmLTgnLCBlcnJvcnM9J3N1cnJvZ2F0ZWVzY2FwZScpLnJlYWQoKQppZiAnTU9EVkVSU0lPTlMgQ1JDIGJ5cGFzc2VkJyBpbiBzOgogICAgcHJpbnQoJ2FscmVhZHkgcGF0Y2hlZCcpOyByYWlzZSBTeXN0ZW1FeGl0KDApCm9sZCA9ICgnYmFkX3ZlcnNpb246XG4nCiAgICAgICAnXHRwcl93YXJuKCIlczogZGlzYWdyZWVzIGFib3V0IHZlcnNpb24gb2Ygc3ltYm9sICVzXFxuIixcbicKICAgICAgICdcdCAgICAgICBpbmZvLT5uYW1lLCBzeW1uYW1lKTtcbicKICAgICAgICdcdHJldHVybiAwO1xufScpCm5ldyA9ICgnYmFkX3ZlcnNpb246XG4nCiAgICAgICAnXHRwcl93YXJuX29uY2UoIiVzOiBNT0RWRVJTSU9OUyBDUkMgYnlwYXNzZWQgZm9yICVzXG4iLFxuJwogICAgICAgJ1x0XHQgICAgIGluZm8tPm5hbWUsIHN5bW5hbWUpO1xuJwogICAgICAgJ1x0cmV0dXJuIDE7XG59JykKaWYgb2xkIG5vdCBpbiBzOgogICAgcHJpbnQoJ1BBVENIX0ZBSUw6IGJhZF92ZXJzaW9uIGJsb2NrIG5vdCBmb3VuZCcpOyByYWlzZSBTeXN0ZW1FeGl0KDEpCnMgPSBzLnJlcGxhY2Uob2xkLCBuZXcsIDEpCmlvLm9wZW4ocCwgJ3cnLCBlbmNvZGluZz0ndXRmLTgnLCBlcnJvcnM9J3N1cnJvZ2F0ZWVzY2FwZScsIG5ld2xpbmU9J1xuJykud3JpdGUocykKcHJpbnQoJ0NSQyBieXBhc3MgcGF0Y2ggYXBwbGllZCB0byBrZXJuZWwvbW9kdWxlLmMnKQo=' | base64 -d | python3
 
-      - name: Configure
+      - name: Configure (self-healing olddefconfig)
         env:
           SUKSU: ${{ matrix.sukisu }}
         run: |
@@ -195,15 +200,29 @@ jobs:
           io.open(p,'w',encoding='utf-8',newline='\n').write(s)
           print('setlocalversion forced -perf+')
           PY
-          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash \
-            LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as \
-            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            HOSTCC=gcc HOSTCXX=g++ olddefconfig
+          rm -f out/auto.conf out/include/config/auto.conf out/.config.old
+          for i in $(seq 1 40); do
+            rc=0
+            out=$(make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash \
+              LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as \
+              CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+              HOSTCC=gcc HOSTCXX=g++ olddefconfig 2>&1) || rc=$?
+            echo "$out" | grep -v 'OplusKernelEnvConfig.mk:136' | tail -12
+            if [ $rc -eq 0 ]; then echo "OLDDEFCONFIG_OK attempt=$i"; break; fi
+            miss=$(echo "$out" | grep -oP 'can.t open file "\K[^"]+' | head -1)
+            if [ -z "$miss" ]; then echo "NON_MISSING_ERROR"; echo "$out" | grep -iE 'error|syntax|invalid' | head -20; exit 1; fi
+            echo "STUB_MISSING_KCONFIG=$miss"
+            mkdir -p "$(dirname "$miss")"
+            printf '# stub: missing in oppo-source open tree\n' > "$miss"
+          done
+          [ -f out/.config ] || exit 1
           scripts/config --file out/.config -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE --set-str LOCALVERSION ""
-          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash \
+          rc=0
+          out=$(make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash \
             LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            HOSTCC=gcc HOSTCXX=g++ olddefconfig
+            HOSTCC=gcc HOSTCXX=g++ olddefconfig 2>&1) || rc=$?
+          echo "$out" | grep -v 'OplusKernelEnvConfig.mk:136' | tail -8
           echo "========== KEY CONFIG =========="
           grep -E 'CONFIG_(MODULES|MODVERSIONS|MODULE_SIG|KPROBES|KRETPROBES|LOCALVERSION|KSU|KPM|EROFS_FS|EROFS_FS_ZIP|ARM64_ERRATUM_1542419)[= ]' out/.config || true
 
@@ -213,9 +232,10 @@ jobs:
           mkdir -p /tmp/probe
           printf 'obj-m := p.o\n' > /tmp/probe/Makefile
           printf '#include <linux/module.h>\nMODULE_LICENSE("GPL");\n' > /tmp/probe/p.c
+          rc=0
           make O=out ARCH=arm64 M=/tmp/probe modules \
             LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ 2>&1 | tail -6 || true
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ 2>&1 | tail -6 || rc=$?
           SZ=$(readelf -S --wide /tmp/probe/p.ko 2>/dev/null | awk '/this_module/ {print $6}')
           echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832 (0x340)"
           echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832" >> "$GITHUB_STEP_SUMMARY"
@@ -244,13 +264,13 @@ jobs:
           echo "========== KERNEL RELEASE =========="
           cat out/include/config/kernel.release 2>/dev/null || echo NO_RELEASE_FILE
           echo "========== ERRORS =========="
-          grep -nE "error:|Error [12]|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | head -40 || true
+          grep -nE "error:|Error [12]|undefined reference|relocation|dangerous|truncated to fit|No rule to make target" /tmp/build.log | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
           {
             echo '```'
-            grep -nE "error:|Error [12]|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | head -60 || echo NO_MATCH
+            grep -nE "error:|Error [12]|undefined reference|relocation|dangerous|truncated to fit|No rule to make target" /tmp/build.log | head -60 || echo NO_MATCH
             echo '```'
             echo "## tail"
             echo '```'
