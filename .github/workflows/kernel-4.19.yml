@@ -401,6 +401,24 @@ jobs:
           ls fs/erofs | wc -l
           rm -rf out/drivers/staging out/fs
           echo "cleaned stale out/drivers/staging out/fs (Kbuild archive staleness)"
+      - name: Bypass MODVERSIONS CRC for stock vendor modules
+        run: |
+          cd k419
+          echo 'aW1wb3J0IGlvCnAgPSAna2VybmVsL21vZHVsZS5jJwpzID0gaW8ub3BlbihwLCBlbmNvZGluZz0ndXRmLTgnLCBlcnJvcnM9J3N1cnJvZ2F0ZWVzY2FwZScpLnJlYWQoKQppZiAnTU9EVkVSU0lPTlMgQ1JDIGJ5cGFzc2VkJyBpbiBzOgogICAgcHJpbnQoJ2FscmVhZHkgcGF0Y2hlZCcpOyByYWlzZSBTeXN0ZW1FeGl0KDApCm9sZCA9ICgnYmFkX3ZlcnNpb246XG4nCiAgICAgICAnXHRwcl93YXJuKCIlczogZGlzYWdyZWVzIGFib3V0IHZlcnNpb24gb2Ygc3ltYm9sICVzXFxuIixcbicKICAgICAgICdcdCAgICAgICBpbmZvLT5uYW1lLCBzeW1uYW1lKTtcbicKICAgICAgICdcdHJldHVybiAwO1xufScpCm5ldyA9ICgnYmFkX3ZlcnNpb246XG4nCiAgICAgICAnXHRwcl93YXJuX29uY2UoIiVzOiBNT0RWRVJTSU9OUyBDUkMgYnlwYXNzZWQgZm9yICVzXFxuIixcbicKICAgICAgICdcdFx0ICAgICBpbmZvLT5uYW1lLCBzeW1uYW1lKTtcbicKICAgICAgICdcdHJldHVybiAxO1xufScpCmlmIG9sZCBub3QgaW4gczoKICAgIHByaW50KCdQQVRDSF9GQUlMOiBiYWRfdmVyc2lvbiBibG9jayBub3QgZm91bmQnKTsgcmFpc2UgU3lzdGVtRXhpdCgxKQpzID0gcy5yZXBsYWNlKG9sZCwgbmV3LCAxKQppby5vcGVuKHAsICd3JywgZW5jb2Rpbmc9J3V0Zi04JywgZXJyb3JzPSdzdXJyb2dhdGVlc2NhcGUnLCBuZXdsaW5lPSdcbicpLndyaXRlKHMpCnByaW50KCdDUkMgYnlwYXNzIHBhdGNoIGFwcGxpZWQgdG8ga2VybmVsL21vZHVsZS5jJykK' | base64 -d | python3
+
+      - name: Probe sizeof(struct module)
+        run: |
+          cd k419
+          mkdir -p /tmp/probe
+          printf 'obj-m := p.o\n' > /tmp/probe/Makefile
+          printf '#include <linux/module.h>\nMODULE_LICENSE("GPL");\n' > /tmp/probe/p.c
+          make O=out ARCH=arm64 M=/tmp/probe modules \
+            ${{ matrix.ldtok }} CC="${{ matrix.cc }}" AS=aarch64-linux-gnu-as CLANG_TRIPLE=${{ matrix.triple }} CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ 2>&1 | tail -6 || true
+          SZ=$(readelf -S --wide /tmp/probe/p.ko 2>/dev/null | awk '/this_module/ {print $6}')
+          echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=208 (0x340=832)"
+          echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Configure
         run: |
           cd k419
