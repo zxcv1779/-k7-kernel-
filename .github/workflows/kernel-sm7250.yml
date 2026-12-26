@@ -2,20 +2,26 @@ name: Build K7 Kernel (native sm7250 tree)
 
 on:
   workflow_dispatch:
-    inputs:
-      note:
-        description: reason
-        required: false
-        default: native sm7250 tree
 
 jobs:
   build:
+    permissions:
+      contents: write
     runs-on: ubuntu-22.04
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         include:
+          - variant: sm7250-sukisu
+            sukisu: "1"
           - variant: sm7250-plain
+            sukisu: ""
+
+    env:
+      KDIR: kernel/msm-4.19
+      CCVAL: clang-12 --target=aarch64-linux-gnu -B/opt/xtools/
+
     steps:
       - uses: actions/checkout@v4
 
@@ -25,60 +31,204 @@ jobs:
           sudo apt-get install -y -qq clang-12 lld-12 gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             cpio bc flex bison libelf-dev libssl-dev device-tree-compiler python3 rsync
 
-      - name: Clone native sm7250 kernel + proprietary
+      - name: Clone kernel + proprietary in OPPO native layout
         run: |
           BR='oppo/sm7250_s_12.1_reno4_5g'
-          git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_oppo_sm7250.git k419
-          git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_modules_and_devicetree_oppo_sm7250.git prop
-          cp -a prop/vendor k419/vendor
-          rm -rf k419/techpack
-          mkdir -p k419/techpack
-          cp -a prop/kernel/msm-4.19/techpack/. k419/techpack/
-          ln -sfn ../../../../vendor/qcom/proprietary/devicetree-4.19 k419/arch/arm64/boot/dts/vendor
-          echo "--- vendor/qcom/proprietary ---"
-          ls k419/vendor/qcom/proprietary
-          echo "--- techpack ---"
-          ls k419/techpack | head -20
+          mkdir -p kernel
+          git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_oppo_sm7250.git kernel/msm-4.19
+          git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_modules_and_devicetree_oppo_sm7250.git _prop
+          cp -a _prop/vendor ./vendor
+          # merge techpack (keep techpack/stub etc. from kernel repo)
+          cp -a _prop/kernel/msm-4.19/techpack/. kernel/msm-4.19/techpack/
+          rm -rf _prop
+          cd kernel/msm-4.19
+          cp "$GITHUB_WORKSPACE/k7-stock.config" ./k7-stock.config
+          wc -l k7-stock.config
+          echo "--- key symlink checks ---"
+          for p in block/uxio_first fs/erofs fs/exfat drivers/input/touchscreen/oplus_touchscreen arch/arm64/boot/dts/vendor techpack/camera; do
+            printf '%-45s -> %s ' "$p" "$(readlink "$p")"
+            if [ -e "$p" ]; then echo OK; else echo BROKEN; fi
+          done
           echo "--- 19125 dts ---"
-          ls k419/vendor/qcom/proprietary/devicetree-4.19/19125 | head -10
-          echo "--- dts/vendor link ---"
-          readlink -f k419/arch/arm64/boot/dts/vendor || true
-          cp -v k7-stock.config k419/k7-stock.config
-          wc -l k419/k7-stock.config
+          ls arch/arm64/boot/dts/vendor/19125 2>/dev/null | head -5 || echo NO_19125_DTS
+          echo "--- broken symlinks (non doc) ---"
+          find -L . -type l 2>/dev/null | grep -v Documentation | head -40
+          echo "BROKEN_COUNT=$(find -L . -type l 2>/dev/null | wc -l)"
+          ls techpack
+
+      - name: Integrate SukiSU builtin (4.19 non-GKI)
+        if: matrix.sukisu == '1'
+        run: |
+          cd kernel/msm-4.19
+          git clone --depth 1 -b builtin https://github.com/SukiSU-Ultra/SukiSU-Ultra.git SukiSU
+          rm -rf SukiSU/.git
+          ln -sfn ../SukiSU/kernel drivers/kernelsu
+          ls drivers/kernelsu/Makefile drivers/kernelsu/Kconfig || (echo SUKISU_SRC_MISSING && exit 1)
+          python3 - <<'PY'
+          import io, os
+          p = 'drivers/kernelsu/kernel_includes.h'
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          old = '#include <linux/static_call.h>'
+          if '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif' not in s and old in s:
+              s = s.replace(old,
+                  '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n'
+                  '#include <linux/static_call.h>\n'
+                  '#endif', 1)
+              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('guarded static_call include')
+          pk = 'drivers/kernelsu/extension/kpm/kpm.c'
+          if os.path.exists(pk):
+              s = io.open(pk, encoding='utf-8', errors='surrogateescape').read()
+              if 'ksu419_access_ok' not in s:
+                  s = s.replace('access_ok(', 'ksu419_access_ok(')
+                  hdr = ('/* KSU419_ACCESSOK */\n#include <linux/version.h>\n#include <linux/uaccess.h>\n'
+                         '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)\n'
+                         '#define ksu419_access_ok(addr, size) access_ok(VERIFY_WRITE, (addr), (size))\n'
+                         '#else\n'
+                         '#define ksu419_access_ok(addr, size) access_ok((addr), (size))\n#endif\n')
+                  io.open(pk, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(hdr + s)
+                  print('kpm access_ok compat applied')
+          PY
+          head -40 drivers/kernelsu/Kconfig
+          echo "--- hook into Kbuild/Kconfig ---"
+          python3 - <<'PY'
+          import io
+          kc = 'drivers/Kconfig'
+          s = io.open(kc, encoding='utf-8', errors='surrogateescape').read()
+          if 'kernelsu/Kconfig' not in s:
+              i = s.rstrip().rfind('endmenu')
+              s = s[:i] + 'source "drivers/kernelsu/Kconfig"\n' + s[i:]
+              io.open(kc, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('drivers/Kconfig hooked')
+          km = 'drivers/Makefile'
+          m = io.open(km, encoding='utf-8', errors='surrogateescape').read()
+          if 'kernelsu/' not in m:
+              m += '\nobj-$(CONFIG_KSU) += kernelsu/\n'
+              io.open(km, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(m)
+              print('drivers/Makefile hooked')
+          PY
+
+      - name: Tree compatibility fixes (4.19 + clang12)
+        run: |
+          cd kernel/msm-4.19
+          python3 - <<'PY'
+          import io, os
+          # gcc-wrapper.py py2 -> py3
+          p = 'scripts/gcc-wrapper.py'
+          if os.path.exists(p):
+              s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+              s = s.replace('print "error, forbidden warning:", m.group(2)', 'print("error, forbidden warning:", m.group(2))')
+              s = s.replace('print line,', 'print(line,)')
+              s = s.replace("print args[0] + ':',e.strerror", "print(args[0] + ':',e.strerror)")
+              s = s.replace("print 'Is your PATH set correctly?'", "print('Is your PATH set correctly?')")
+              s = s.replace("print ' '.join(args), str(e)", "print(' '.join(args), str(e))")
+              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('gcc-wrapper.py py3 fixed')
+          # boot_state_exit no-op (OPPO rootguard blocks su/root modifications)
+          rg = 'arch/arm64/kernel/rootguard/oplus_guard_general.c'
+          if os.path.exists(rg):
+              s = io.open(rg, encoding='utf-8', errors='surrogateescape').read()
+              import re
+              s2, n = re.subn(r'static\s+void\s+__exit\s+boot_state_exit\s*\(\s*void\s*\)\s*\{[^}]*\}',
+                              'static void __exit boot_state_exit(void)\n{\n\treturn;\n}', s, count=1)
+              if n:
+                  io.open(rg, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s2)
+                  print('rootguard boot_state_exit disabled')
+              else:
+                  print('WARN boot_state_exit pattern not found')
+          # stpcpy for clang12 (4.19 lacks implementation)
+          lp = 'lib/string.c'
+          s = io.open(lp, encoding='utf-8', errors='surrogateescape').read()
+          if 'char *stpcpy' not in s:
+              s += '\nchar *stpcpy(char *dest, const char *src)\n{\n\tchar *p = dest;\n\twhile ((*p++ = *src++) != \'\\0\')\n\t\t;\n\treturn --p;\n}\nEXPORT_SYMBOL(stpcpy);\n'
+              io.open(lp, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('stpcpy added')
+          # UFSHPB off but driver references ufsplus_hpb_status
+          u = 'drivers/scsi/oufs/ufshcd.c'
+          if os.path.exists(u):
+              s = io.open(u, encoding='utf-8', errors='surrogateescape').read()
+              old = ('#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)\n'
+                     'int ufsplus_hpb_status = 0;\n'
+                     'EXPORT_SYMBOL(ufsplus_hpb_status);\n'
+                     '#endif')
+              new = ('#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)\n'
+                     'int ufsplus_hpb_status = 0;\n'
+                     'EXPORT_SYMBOL(ufsplus_hpb_status);\n'
+                     '#elif defined(CONFIG_UFSFEATURE)\n'
+                     'int ufsplus_hpb_status = 0;\n'
+                     'EXPORT_SYMBOL(ufsplus_hpb_status);\n'
+                     '#endif')
+              if old in s and new not in s:
+                  s = s.replace(old, new, 1)
+                  io.open(u, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+                  print('patched ufsplus_hpb_status')
+          # 4.19 lacks include/linux/pgtable.h
+          if not os.path.exists('include/linux/pgtable.h'):
+              io.open('include/linux/pgtable.h', 'w').write('#include <asm/pgtable.h>\n')
+              print('pgtable.h shim created')
+          PY
+          for m in techpack/camera/Makefile; do
+            if [ -f "$m" ] && ! grep -q 'filter-out -mgeneral-regs-only' "$m"; then printf 'KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))\n' >> "$m"; echo patched $m; fi
+          done
+          mkdir -p /opt/xtools
+          for t in as ld objcopy objdump strip nm ar readelf; do ln -sf /usr/bin/aarch64-linux-gnu-$t /opt/xtools/$t; done
+          sed -i '/^CLANG_FLAGS.*-no-integrated-as$/a CLANG_FLAGS += -B/opt/xtools/' Makefile
+          grep -n 'mgeneral-regs-only' arch/arm64/Makefile || true
 
       - name: MODVERSIONS CRC bypass (vendor .ko loading)
         run: |
-          cd k419
+          cd kernel/msm-4.19
           echo 'aW1wb3J0IGlvCnAgPSAna2VybmVsL21vZHVsZS5jJwpzID0gaW8ub3BlbihwLCBlbmNvZGluZz0ndXRmLTgnLCBlcnJvcnM9J3N1cnJvZ2F0ZWVzY2FwZScpLnJlYWQoKQppZiAnTU9EVkVSU0lPTlMgQ1JDIGJ5cGFzc2VkJyBpbiBzOgogICAgcHJpbnQoJ2FscmVhZHkgcGF0Y2hlZCcpOyByYWlzZSBTeXN0ZW1FeGl0KDApCm9sZCA9ICgnYmFkX3ZlcnNpb246XG4nCiAgICAgICAnXHRwcl93YXJuKCIlczogZGlzYWdyZWVzIGFib3V0IHZlcnNpb24gb2Ygc3ltYm9sICVzXFxuIixcbicKICAgICAgICdcdCAgICAgICBpbmZvLT5uYW1lLCBzeW1uYW1lKTtcbicKICAgICAgICdcdHJldHVybiAwO1xufScpCm5ldyA9ICgnYmFkX3ZlcnNpb246XG4nCiAgICAgICAnXHRwcl93YXJuX29uY2UoIiVzOiBNT0RWRVJTSU9OUyBDUkMgYnlwYXNzZWQgZm9yICVzXG4iLFxuJwogICAgICAgJ1x0XHQgICAgIGluZm8tPm5hbWUsIHN5bW5hbWUpO1xuJwogICAgICAgJ1x0cmV0dXJuIDE7XG59JykKaWYgb2xkIG5vdCBpbiBzOgogICAgcHJpbnQoJ1BBVENIX0ZBSUw6IGJhZF92ZXJzaW9uIGJsb2NrIG5vdCBmb3VuZCcpOyByYWlzZSBTeXN0ZW1FeGl0KDEpCnMgPSBzLnJlcGxhY2Uob2xkLCBuZXcsIDEpCmlvLm9wZW4ocCwgJ3cnLCBlbmNvZGluZz0ndXRmLTgnLCBlcnJvcnM9J3N1cnJvZ2F0ZWVzY2FwZScsIG5ld2xpbmU9J1xuJykud3JpdGUocykKcHJpbnQoJ0NSQyBieXBhc3MgcGF0Y2ggYXBwbGllZCB0byBrZXJuZWwvbW9kdWxlLmMnKQo=' | base64 -d | python3
 
       - name: Configure
+        env:
+          SUKSU: ${{ matrix.sukisu }}
         run: |
-          cd k419
+          cd kernel/msm-4.19
           mkdir -p out
           cp k7-stock.config out/.config
-          scripts/config --file out/.config -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP -e SECTION_MISMATCH_WARN_ONLY -d KPROBES -d MODULE_SIG -d MODULE_SIG_FORCE --set-str LOCALVERSION ""
+          KSUFLAG="-d KSU"
+          EXTRA=""
+          if [ "$SUKSU" = "1" ]; then EXTRA="-e KSU -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU"; fi
+          CC="$CCVAL" LD=aarch64-linux-gnu-ld scripts/config --file out/.config \
+            -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES \
+            -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP \
+            -e SECTION_MISMATCH_WARN_ONLY -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE \
+            --set-str LOCALVERSION "" $KSUFLAG $EXTRA
           python3 - <<'PY'
           import io
           p='scripts/setlocalversion'
           s=io.open(p,encoding='utf-8').read()
           old='echo "$res"'
-          if old in s:
-              i=s.rfind(old)
-              s=s[:i]+'echo "-perf+"'+s[i+len(old):]
-              io.open(p,'w',encoding='utf-8',newline='\n').write(s)
-              print('setlocalversion forced -perf+')
-          else:
-              print('WARN setlocalversion pattern missing')
+          assert old in s, 'setlocalversion pattern missing'
+          i=s.rfind(old)
+          s=s[:i]+'echo "-perf+"'+s[i+len(old):]
+          io.open(p,'w',encoding='utf-8',newline='\n').write(s)
+          print('setlocalversion forced -perf+')
           PY
-          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
-          scripts/config --file out/.config -d KPROBES -d MODULE_SIG -d MODULE_SIG_FORCE --set-str LOCALVERSION ""
-          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash olddefconfig
+          MAKEVARS="ARCH=arm64 O=out CONFIG_SHELL=/bin/bash LD=aarch64-linux-gnu-ld CC=$CCVAL AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++"
+          make $MAKEVARS olddefconfig
+          scripts/config --file out/.config -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE --set-str LOCALVERSION ""
+          make $MAKEVARS olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_(MODULES|MODVERSIONS|MODULE_SIG|MODULE_SIG_FORCE|KPROBES|LOCALVERSION|EROFS_FS|EROFS_FS_ZIP|ADRENO|MSM_DRM|MSM_CAMERA|QCA_CLD)' out/.config || true
+          grep -E 'CONFIG_(MODULES|MODVERSIONS|MODULE_SIG|KPROBES|KRETPROBES|LOCALVERSION|KSU|KPM|EROFS_FS|EROFS_FS_ZIP|ARM64_ERRATUM_1542419)[= ]' out/.config || true
+
+      - name: Probe sizeof(struct module)
+        run: |
+          cd kernel/msm-4.19
+          mkdir -p /tmp/probe
+          printf 'obj-m := p.o\n' > /tmp/probe/Makefile
+          printf '#include <linux/module.h>\nMODULE_LICENSE("GPL");\n' > /tmp/probe/p.c
+          make O=out ARCH=arm64 M=/tmp/probe modules \
+            LD=aarch64-linux-gnu-ld CC="$CCVAL" AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ 2>&1 | tail -6 || true
+          SZ=$(readelf -S --wide /tmp/probe/p.ko 2>/dev/null | awk '/this_module/ {print $6}')
+          echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832 (0x340)"
+          echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build kernel
         run: |
-          cd k419
+          cd kernel/msm-4.19
           export LC_ALL=C LANG=C
           clang-12 --version | head -2
           aarch64-linux-gnu-ld --version | head -1
@@ -86,11 +236,12 @@ jobs:
           set -o pipefail
           rm -f out/arch/arm64/boot/Image
           free -m
+          df -h / /tmp
           make -k O=out ARCH=arm64 -j2 CONFIG_SHELL=/bin/bash \
             OPLUS_FEATURE_PXLW_IRIS5=yes OPLUS_FEATURE_UFS_SHOW_LATENCY=yes OPLUS_FEATURE_UFSPLUS=yes \
             OPLUS_FEATURE_WIFI_ROUTERBOOST=yes OPLUS_FEATURE_PADL_STATISTICS=yes OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             OPLUS_FEATURE_PROCESS_RECLAIM=yes \
-            LD=aarch64-linux-gnu-ld CC="clang-12 --target=aarch64-linux-gnu -B/usr/bin/" AS=aarch64-linux-gnu-as \
+            LD=aarch64-linux-gnu-ld CC="$CCVAL" AS=aarch64-linux-gnu-as \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             HOSTCC=gcc HOSTCXX=g++ DTC_EXT=/usr/bin/dtc \
             KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
@@ -99,13 +250,13 @@ jobs:
           echo "========== KERNEL RELEASE =========="
           cat out/include/config/kernel.release 2>/dev/null || echo NO_RELEASE_FILE
           echo "========== ERRORS =========="
-          grep -nE "error:|Error [12]|undefined reference|relocation|truncated to fit" /tmp/build.log | head -40 || true
+          grep -nE "error:|Error [12]|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
           {
             echo '```'
-            grep -nE "error:|Error [12]|undefined reference|relocation|truncated to fit" /tmp/build.log | head -60 || echo NO_MATCH
+            grep -nE "error:|Error [12]|undefined reference|relocation|dangerous|truncated to fit" /tmp/build.log | head -60 || echo NO_MATCH
             echo '```'
             echo "## tail"
             echo '```'
@@ -116,12 +267,14 @@ jobs:
       - name: Collect artifacts
         run: |
           mkdir -p art
-          cp k419/out/arch/arm64/boot/Image* art/ 2>/dev/null || true
-          cp k419/out/.config art/config.txt 2>/dev/null || true
-          cp k419/out/System.map art/System.map 2>/dev/null || true
-          cp k419/out/Module.symvers art/Module.symvers 2>/dev/null || true
-          cp k419/build.log art/ 2>/dev/null || true
+          cp kernel/msm-4.19/out/arch/arm64/boot/Image* art/ 2>/dev/null || true
+          cp kernel/msm-4.19/out/arch/arm64/boot/dts/vendor/qcom/*.dtb art/ 2>/dev/null || true
+          cp kernel/msm-4.19/out/.config art/config.txt 2>/dev/null || true
+          cp kernel/msm-4.19/out/System.map art/System.map 2>/dev/null || true
+          cp kernel/msm-4.19/out/Module.symvers art/Module.symvers 2>/dev/null || true
+          cp kernel/msm-4.19/build.log art/ 2>/dev/null || true
           ls -la art/
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -150,7 +303,7 @@ jobs:
           gh release create "k7k-${{ github.run_number }}-${{ matrix.variant }}" Image \
             --repo "${{ github.repository }}" \
             --title "K7 ${{ matrix.variant }} run ${{ github.run_number }}" \
-            --notes "native sm7250 tree, stock config" || true
+            --notes "native sm7250 tree" || true
 
       - name: Fail when Image is missing
         run: |
