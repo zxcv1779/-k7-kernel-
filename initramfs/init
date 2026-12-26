@@ -1,0 +1,63 @@
+#!/bin/sh
+# K7 (PCLM50) mainline bring-up initramfs init
+# 职责：挂基础文件系统 -> 起 USB gadget (ttyGS0 串口 + usb0 网卡) -> 上 telnetd -> ttyGS0 上开 shell
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts
+mount -t devpts devpts /dev/pts
+
+banner() {
+  echo "============================================"
+  echo " K7 mainline initramfs ($*)"
+  echo "============================================"
+}
+
+banner "boot"
+cat /proc/version
+if [ -r /proc/device-tree/model ]; then tr -d '\0' < /proc/device-tree/model; echo; fi
+echo "cmdline: $(cat /proc/cmdline)"
+
+# ---------- USB gadget: acm(串口) + ecm(虚拟网卡) ----------
+mount -t configfs none /sys/kernel/config 2>/dev/null
+G=/sys/kernel/config/usb_gadget/k7
+if [ -d /sys/kernel/config/usb_gadget ]; then
+  mkdir -p "$G"
+  echo 0x1d6b > "$G/idVendor"
+  echo 0x0104 > "$G/idProduct"
+  mkdir -p "$G/strings/0x409"
+  echo "OPPO" > "$G/strings/0x409/manufacturer"
+  echo "K7-mainline" > "$G/strings/0x409/product"
+  echo "0001" > "$G/strings/0x409/serialnumber"
+  mkdir -p "$G/configs/c.1/strings/0x409"
+  echo "acm+ecm" > "$G/configs/c.1/strings/0x409/configuration"
+  mkdir -p "$G/functions/acm.usb0"
+  mkdir -p "$G/functions/ecm.usb0"
+  [ -e "$G/configs/c.1/acm.usb0" ] || ln -s "$G/functions/acm.usb0" "$G/configs/c.1/acm.usb0"
+  [ -e "$G/configs/c.1/ecm.usb0" ] || ln -s "$G/functions/ecm.usb0" "$G/configs/c.1/ecm.usb0"
+  UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+  echo "UDC=$UDC"
+  [ -n "$UDC" ] && echo "$UDC" > "$G/UDC"
+fi
+
+sleep 1
+
+# ---------- usb0: 192.168.42.1/24 + telnetd (busybox) ----------
+if ip link show usb0 >/dev/null 2>&1; then
+  ip link set usb0 up
+  ip addr add 192.168.42.1/24 dev usb0 2>/dev/null
+  echo "usb0 ready: 192.168.42.1/24 -> telnet 192.168.42.1"
+  telnetd -l /bin/sh -F -p 23 &
+fi
+
+# ---------- shell on ttyGS0 (USB 串口，电脑端 /dev/ttyACM0) ----------
+if [ -c /dev/ttyGS0 ]; then
+  echo "shell on /dev/ttyGS0"
+  setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1' &
+fi
+
+banner "ready"
+
+while true; do sleep 3600; done
