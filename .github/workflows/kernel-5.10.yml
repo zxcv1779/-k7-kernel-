@@ -1,0 +1,78 @@
+name: Build Linux 5.10 LTS Kernel (SM7250/K7)
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ver:
+        description: 'Linux 5.10.x'
+        default: '5.10.276'
+        required: true
+  push:
+    paths:
+      - '.github/workflows/kernel-5.10.yml'
+      - 'k510/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: k7-linux-5-10
+  cancel-in-progress: false
+
+env:
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+  CC: ccache aarch64-linux-gnu-gcc
+  CCACHE_DIR: /home/runner/.ccache
+  CCACHE_MAXSIZE: 2G
+  KOUT: ${{ github.workspace }}/kout
+  K510_VER: ${{ inputs.kernel_ver || '5.10.276' }}
+  K7_DTB: sm7250-oppo-pclm50.dtb
+  ALPINE_TAR: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz
+  K7_CMDLINE: "earlycon=qcom_geni,0x888000 console=ttyMSM0,115200n8 console=tty1 fbcon=rotate:1 loglevel=8 ignore_loglevel keep_bootcon clk_ignore_unused pd_ignore_unused regulator_ignore_unused"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=2
+          sudo apt-get install -y -qq --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
+            device-tree-compiler python3 rsync lz4 zstd ccache xz-utils
+          aarch64-linux-gnu-gcc --version | head -1
+      - name: Unpack k510 payload
+        run: |
+          base64 -d k510/payload.b64 > /tmp/k510.tar.gz
+          tar -xzf /tmp/k510.tar.gz -C .
+          chmod +x k510/build.sh
+          ls -la k510 k510/files
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-k7-510-${{ env.K510_VER }}-${{ github.run_number }}
+          restore-keys: |
+            ccache-k7-510-${{ env.K510_VER }}-
+      - name: Build Linux 5.10 LTS (Image + dtb + initramfs + boot.img)
+        run: bash k510/build.sh
+      - name: Save ccache
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-k7-510-${{ env.K510_VER }}-${{ github.run_number }}
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k7-linux-5.10-${{ env.K510_VER }}-run${{ github.run_number }}
+          path: art/
+          if-no-files-found: warn
