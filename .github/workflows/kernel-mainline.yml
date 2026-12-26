@@ -90,13 +90,12 @@ jobs:
       - name: 应用 SM7250 补丁（逐个尝试，已合入的跳过）
         run: |
           cd kernel
-          mkdir -p /tmp/pm patches
+          rm -rf /tmp/pm && mkdir -p /tmp/pm
           shopt -s nullglob
           for p in ../patches/mainline/*.patch; do
             if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(repo) $p"; else echo "SKIP(repo) $p"; fi
           done
           if [ ! -f arch/arm64/boot/dts/qcom/sm7250.dtsi ]; then
-            rm -f /tmp/pm/*.patch
             for attempt in 1 2 3; do
               if curl -fsSL -m 120 "$SM7250_MBOX_URL" -o /tmp/pm_sm7250.mbox && [ "$(stat -c %s /tmp/pm_sm7250.mbox)" -gt 50000 ]; then
                 echo "patchew mbox 下载成功"; break
@@ -105,20 +104,7 @@ jobs:
               curl -fsSL -m 120 "$SM7250_MBOX_LORE" -o /tmp/pm_sm7250.mbox.gz && gunzip -c /tmp/pm_sm7250.mbox.gz > /tmp/pm_sm7250.mbox && break
               sleep 5
             done
-            python3 - <<'PY'
-import mailbox
-mb = mailbox.mbox('/tmp/pm_sm7250.mbox')
-for i, m in enumerate(mb):
-    part = m
-    if m.is_multipart():
-        for p in m.walk():
-            if p.get_content_type() == 'text/plain':
-                part = p
-                break
-    body = part.get_payload(decode=True) or b''
-    open(f'/tmp/pm/{i+1:02d}.patch', 'wb').write(body)
-    print(i+1, len(body), m.get('Subject', '').split(']')[-1].strip()[:70])
-PY
+            python3 ../scripts/split_mbox.py /tmp/pm_sm7250.mbox /tmp/pm
             for p in /tmp/pm/*.patch; do
               if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(mbox) $p"; else echo "SKIP(mbox) $p（大概率已被主线合入）"; fi
             done
