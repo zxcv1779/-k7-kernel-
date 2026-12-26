@@ -1,0 +1,4 @@
+wrote tools/fbkbd/font8x16.h: 4096 bytes
+/usr/lib/gcc-cross/aarch64-linux-gnu/13/../../../../aarch64-linux-gnu/lib/../lib/libc.a
+glibc-cross: OK
+fbkbd: ELF 64-bit LSB executable, ARM aarch64, version 1 (GNU/Linux), statically linked, BuildID[sha1]=57093fe524d3261c23151927482db53e33f49c71, for GNU/Linux 3.7.0, stripped
