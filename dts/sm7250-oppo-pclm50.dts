@@ -2,22 +2,15 @@
 /*
  * OPPO K7 (PCLM50, SM7250-AB / Snapdragon 765G) mainline device tree
  *
- * Based on the sm7250-mainline project (Xiaomi Redmi K30 5G "picasso", same
- * SoC family) board dts, adapted to OPPO K7:
- *   - panel: Samsung AMS641RW01 (s6e3fc2x01 DDIC), 1080x2340, driven by
- *     mainline panel-samsung-s6e3fc2x01.
- *   - UFS / USB / display controller addresses are the SM7250/lito ones
- *     already validated on K7 by earlier UFS + USB gadget boot logs.
- *
- * NOTE (needs on-device confirmation once flashed):
- *   - panel vci/poc regulator routing is guessed from the downstream
- *     lito-sde-display supply table (vddio 1.8V + vdd 3.0V); adjust the
- *     -supply phandles if the panel does not power up.
+ * Base structure and SM7250 platform bring-up data borrowed from the
+ * sm7250-mainline project (Xiaomi Redmi K30 5G "picasso", same SoC family),
+ * plus OnePlus Nord (avicii) display/touch wiring, adapted to OPPO K7.
  */
 
 /dts-v1/;
 
 #include "sm7250.dtsi"
+#include <dt-bindings/gpio/gpio.h>
 
 / {
 	model = "OPPO K7 (PCLM50)";
@@ -65,12 +58,42 @@
 		serial0 = "/soc@0/geniqup@8c0000/serial@888000";
 		serial1 = "/soc@0/geniqup@8c0000/serial@894000";
 	};
+
+	/* panel + Goodix GT9886 1.8V rail, enabled by PM8150L gpio1 (OnePlus Nord ref design) */
+	ts_vddio: regulator-ts-vddio {
+		compatible = "regulator-fixed";
+		regulator-name = "ts_vddio_1p8";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		gpio = <&pm8150l_gpios 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_l1c_1p896>;
+	};
 };
 
 &tlmm {
 	qup_uart2_default: qup-uart2-default {
 		pins = "gpio36", "gpio37";
 		function = "qup02";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	/* Goodix GT9886 touch: i2c7 (QUP1 SE1) gpio6/7, int gpio9, reset gpio8 */
+	qup_i2c7_default: qup-i2c7-default {
+		pins = "gpio6", "gpio7";
+		function = "qup11";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	ts_int_default: ts-int-default-state {
+		pins = "gpio9";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	ts_reset_default: ts-reset-default-state {
+		pins = "gpio8";
+		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
 	};
@@ -115,7 +138,7 @@
 		};
 
 		vreg_l2a_3p0: ldo2 {
-			/* USB HS PHY vdda33 + panel vci (downstream: 3.0V) */
+			/* USB HS PHY vdda33 + panel vdd + touch vdd (downstream: 3.0V) */
 			regulator-name = "vreg_l2a_3p0";
 			regulator-min-microvolt = <0x2dc6c0>;
 			regulator-max-microvolt = <0x2dc6c0>;
@@ -161,7 +184,7 @@
 		qcom,pmic-id = "c";
 
 		vreg_l1c_1p896: ldo1 {
-			/* panel vddio: PM8150L ldoc1 (pldo_lv, 8mV step) */
+			/* panel/touch vddio source: PM8150L ldoc1 (pldo_lv, 8mV step) */
 			regulator-name = "vreg_l1c_1p896";
 			regulator-min-microvolt = <0x1b7740>;
 			regulator-max-microvolt = <0x1b7740>;
@@ -175,10 +198,11 @@
 			regulator-initial-mode = <1>;
 		};
 
-		vreg_l3c_1p2: ldo3 {
-			regulator-name = "vreg_l3c_1p2";
-			regulator-min-microvolt = <0x124f80>;
-			regulator-max-microvolt = <0x124f80>;
+		vreg_l3c_1p28: ldo3 {
+			/* panel vout (AMS644 family, OnePlus Nord ref) */
+			regulator-name = "vreg_l3c_1p28";
+			regulator-min-microvolt = <0x138800>;
+			regulator-max-microvolt = <0x138800>;
 			regulator-initial-mode = <1>;
 		};
 
@@ -247,12 +271,12 @@
 	status = "okay";
 
 	panel: panel@0 {
-		compatible = "samsung,s6e3fc2x01-ams641rw";
+		compatible = "samsung,ams644vk04";
 		reg = <0>;
-		reset-gpios = <&pm8150l_gpios 3 1>;
-		vddio-supply = <&vreg_l1c_1p896>;
-		vci-supply = <&vreg_l2a_3p0>;
-		poc-supply = <&vreg_l7a_1p8>;
+		reset-gpios = <&pm8150l_gpios 3 GPIO_ACTIVE_LOW>;
+		vddio-supply = <&ts_vddio>;
+		vdd-supply = <&vreg_l2a_3p0>;
+		vout-supply = <&vreg_l3c_1p28>;
 		port {
 			panel_in_dsi0: endpoint {
 				remote-endpoint = <&dsi0_out>;
@@ -264,4 +288,28 @@
 &dsi0_phy {
 	vdds-supply = <&vreg_l5a_0p875>;
 	status = "okay";
+};
+
+/* Goodix GT9886 touchscreen (OnePlus Nord / OPPO lito reference design) */
+&i2c7 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touchscreen@5d {
+		compatible = "goodix,gt9886";
+		reg = <0x5d>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <9 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&tlmm 8 GPIO_ACTIVE_LOW>;
+
+		vdd-supply = <&vreg_l2a_3p0>;
+		vddio-supply = <&ts_vddio>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_int_default>, <&ts_reset_default>;
+
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2400>;
+	};
 };
