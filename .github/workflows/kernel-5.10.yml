@@ -98,6 +98,15 @@ jobs:
           grep -n "spi7: spi@984000" k510/files/sm7250.dtsi
           grep -n "novatek,nf_nt36672c" k510/files/sm7250-oppo-pclm50.dts
           grep -n "SPI_QCOM_GENI" k510/k7-510.fragment
+      - name: Fetch run7 patch (NT36672C firmware download + FW_LOADER)
+        run: |
+          set -e
+          curl -fsSL --retry 3 -o /tmp/patch_r7.py https://aka.doubaocdn.com/s/dkrlycB7Ba
+          echo "e7c4af2cdaa7cfc7a1de496de0dc34ff635adcd81c6cd54f5d4693fc66dbec4d  /tmp/patch_r7.py" | sha256sum -c -
+          python3 /tmp/patch_r7.py
+          grep -n "k7_nvt_download_fw" k510/files/nt36672c_k7.c
+          grep -n "firmware-name" k510/files/sm7250-oppo-pclm50.dts
+          grep -n "CONFIG_FW_LOADER" k510/k7-510.fragment
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
