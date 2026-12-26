@@ -16,57 +16,66 @@ CONFIG_SCSI_UFS_QCOM=y
 CONFIG_SERIAL_QCOM_GENI=y
 CONFIG_SERIAL_QCOM_GENI_CONSOLE=y
 CONFIG_PINCTRL_SM7250=y
+CONFIG_DRM_MSM=y
 CONFIG_FB_SIMPLE=y
 CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_USB_DWC3=y
+CONFIG_USB_DWC3_QCOM=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_CONFIGFS_ACM=y
 CONFIG_QCOM_CLK_RPMH=y
 CONFIG_SM_GCC_7250=y
+CONFIG_SM_GPUCC_7250=y
+CONFIG_ARM_SMMU=y
 CONFIG_QCOM_RPMHPD=y
 CONFIG_PHY_QCOM_QMP=y
+CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
+CONFIG_FONT_8x16=y
 == [4/8] build Image + dtb (this is the long step) ==
 ========== KERNEL BUILD: ERRORS SUMMARIES ==========
 ========== KERNEL BUILD: TAIL 60 ==========
-  CC      drivers/ras/debugfs.o
-  AR      drivers/hwtracing/intel_th/built-in.a
-  CC      drivers/perf/arm_pmu_acpi.o
-  AR      drivers/perf/hisilicon/built-in.a
   CC      drivers/iio/industrialio-event.o
-  AR      drivers/ras/built-in.a
+  AR      drivers/perf/hisilicon/built-in.a
+  CC      drivers/perf/arm_pmu_acpi.o
+  AR      drivers/hwtracing/intel_th/built-in.a
+  CC      drivers/perf/qcom_l2_pmu.o
+  CC      drivers/ras/debugfs.o
   CC      drivers/iio/inkern.o
   CC      drivers/nvmem/core.o
-  CC      drivers/perf/qcom_l2_pmu.o
+  AR      drivers/ras/built-in.a
   CC      drivers/fpga/fpga-mgr.o
-  CC      drivers/iio/industrialio-buffer.o
   CC      drivers/perf/qcom_l3_pmu.o
+  CC      drivers/iio/industrialio-buffer.o
   AR      drivers/fpga/built-in.a
-  CC      drivers/nvmem/bcm-ocotp.o
-  CC      drivers/nvmem/imx-ocotp.o
-  CC      drivers/iio/industrialio-trigger.o
-  CC      drivers/nvmem/imx-ocotp-scu.o
   CC      drivers/tee/optee/core.o
+  CC      drivers/nvmem/bcm-ocotp.o
   AR      drivers/perf/built-in.a
-  CC      drivers/nvmem/qfprom.o
+  CC      drivers/iio/industrialio-trigger.o
+  CC      drivers/tee/optee/call.o
+  CC      drivers/nvmem/imx-ocotp.o
   CC      drivers/tee/tee_core.o
   AR      drivers/iio/built-in.a
-  CC      drivers/mux/core.o
-  CC      drivers/tee/optee/call.o
-  CC      drivers/nvmem/rockchip-efuse.o
-  CC      drivers/mux/mmio.o
-  CC      drivers/nvmem/sunxi_sid.o
+  CC      drivers/tee/tee_shm.o
+  CC      drivers/nvmem/imx-ocotp-scu.o
   CC      drivers/tee/optee/rpc.o
+  CC      drivers/mux/core.o
+  CC      drivers/nvmem/qfprom.o
+  CC      drivers/tee/tee_shm_pool.o
+  CC      drivers/tee/optee/supp.o
+  CC      drivers/mux/mmio.o
+  CC      drivers/nvmem/rockchip-efuse.o
   AR      drivers/interconnect/qcom/built-in.a
+  CC      drivers/tee/optee/shm_pool.o
   CC      drivers/interconnect/core.o
   AR      drivers/mux/built-in.a
-  CC      drivers/nvmem/uniphier-efuse.o
-  CC      drivers/tee/tee_shm.o
-  AR      drivers/nvmem/built-in.a
-  CC      drivers/interconnect/bulk.o
-  CC      drivers/tee/optee/supp.o
-  CC      drivers/tee/tee_shm_pool.o
-  AR      drivers/interconnect/built-in.a
-  CC      drivers/tee/optee/shm_pool.o
+  CC      drivers/nvmem/sunxi_sid.o
   CC      drivers/tee/optee/device.o
+  CC      drivers/interconnect/bulk.o
+  CC      drivers/nvmem/uniphier-efuse.o
+  AR      drivers/interconnect/built-in.a
   AR      drivers/tee/optee/built-in.a
   AR      drivers/tee/built-in.a
+  AR      drivers/nvmem/built-in.a
   AR      drivers/built-in.a
   GEN     .version
   CHK     include/generated/compile.h
@@ -86,33 +95,27 @@ CONFIG_PHY_QCOM_QMP=y
   OBJCOPY arch/arm64/boot/Image
 make[1]: Leaving directory '/home/runner/work/-k7-kernel-/-k7-kernel-/kout'
 ========== ARTIFACT PROBE ==========
--rw-r--r-- 1 runner runner 32621056 Dec 26 22:23 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
--rw-r--r-- 1 runner runner    12240 Dec 26 22:16 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
+-rw-r--r-- 1 runner runner 34085376 Dec 26 22:57 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner    15732 Dec 26 22:50 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
 Local storage:
   Cache size (GB): 0.0 / 2.0 ( 0.00%)
 == [5/8] fbkbd (aarch64 static) ==
-In file included from /usr/include/features.h:394,
-                 from /usr/include/errno.h:25,
-                 from tools/fbkbd/fbkbd.c:16:
-/usr/include/features-time64.h:20:10: fatal error: bits/wordsize.h: No such file or directory
-   20 | #include <bits/wordsize.h>
-      |          ^~~~~~~~~~~~~~~~~
-compilation terminated.
-ls: cannot access 'fbkbd': No such file or directory
+-rwxr-xr-x 1 runner runner 598056 Dec 26 22:57 fbkbd
 == [6/8] initramfs ==
--rw-r--r-- 1 runner runner 4050043 Dec 26 22:23 initramfs.cpio.gz
+-rw-r--r-- 1 runner runner 4329801 Dec 26 22:57 initramfs.cpio.gz
 == [7/8] boot.img ==
--rw-r--r-- 1 runner runner 36691968 Dec 26 22:23 boot.img
+-rw-r--r-- 1 runner runner 38440960 Dec 26 22:57 boot.img
 == [8/8] collect artifacts ==
-total 78348
-drwxr-xr-x  2 runner runner     4096 Dec 26 22:23 .
-drwxr-xr-x 14 runner runner     4096 Dec 26 22:23 ..
--rw-r--r--  1 runner runner 32621056 Dec 26 22:23 Image
--rw-r--r--  1 runner runner  6528361 Dec 26 22:23 System.map
--rw-r--r--  1 runner runner 36691968 Dec 26 22:23 boot.img
--rw-r--r--  1 runner runner     4047 Dec 26 22:23 build-summary.log
--rw-r--r--  1 runner runner   170899 Dec 26 22:23 build.log
--rw-r--r--  1 runner runner   236789 Dec 26 22:23 config.txt
--rw-r--r--  1 runner runner  4050043 Dec 26 22:23 initramfs.cpio.gz
--rw-r--r--  1 runner runner    12240 Dec 26 22:23 sm7250-oppo-pclm50.dtb
+total 82544
+drwxr-xr-x  2 runner runner     4096 Dec 26 22:57 .
+drwxr-xr-x 15 runner runner     4096 Dec 26 22:57 ..
+-rw-r--r--  1 runner runner 34085376 Dec 26 22:57 Image
+-rw-r--r--  1 runner runner  6815699 Dec 26 22:57 System.map
+-rw-r--r--  1 runner runner 38440960 Dec 26 22:57 boot.img
+-rw-r--r--  1 runner runner     3917 Dec 26 22:57 build-summary.log
+-rw-r--r--  1 runner runner   180793 Dec 26 22:57 build.log
+-rw-r--r--  1 runner runner   236894 Dec 26 22:57 config.txt
+-rwxr-xr-x  1 runner runner   598056 Dec 26 22:57 fbkbd
+-rw-r--r--  1 runner runner  4329801 Dec 26 22:57 initramfs.cpio.gz
+-rw-r--r--  1 runner runner    15732 Dec 26 22:57 sm7250-oppo-pclm50.dtb
 RESULT: OK (Image + sm7250-oppo-pclm50.dtb + boot.img)

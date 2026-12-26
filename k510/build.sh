@@ -15,6 +15,14 @@ say() { echo "$@" | tee -a "$SUMMARY"; }
 publish() {
   [ -n "${GITHUB_ACTIONS:-}" ] || return 0
   cp -f "$SUMMARY" k510/last-build.log 2>/dev/null || true
+  if [ -f boot.img ]; then
+    mkdir -p k510/out
+    cp -f boot.img k510/out/boot.img 2>/dev/null || true
+    cp -f "art/${K7_DTB}" k510/out/ 2>/dev/null || true
+    cp -f initramfs.cpio.gz k510/out/ 2>/dev/null || true
+    cp -f "$KOUT/System.map" k510/out/System.map 2>/dev/null || true
+    ( cd k510/out && sha256sum boot.img initramfs.cpio.gz "${K7_DTB}" > SHA256SUMS.txt 2>/dev/null || true )
+  fi
   git add -A k510 >/dev/null 2>&1 || true
   git -c user.name=github-actions -c user.email=actions@github.com \
       commit -m "ci(5.10): build log + unpacked k510 files [skip ci]" >/dev/null 2>&1 || true
@@ -62,7 +70,7 @@ if ! make O="$KOUT" ARCH=arm64 olddefconfig >/tmp/cfg2.log 2>&1; then
 fi
 {
   echo "========== KEY CONFIG =========="
-  grep -E 'CONFIG_ARM64=|CONFIG_SM_GCC_7250=|CONFIG_PINCTRL_SM7250=|CONFIG_QCOM_CLK_RPMH=|CONFIG_QCOM_RPMHPD=|CONFIG_SCSI_UFS_QCOM=|CONFIG_PHY_QCOM_QMP=|CONFIG_SERIAL_QCOM_GENI=|CONFIG_SERIAL_QCOM_GENI_CONSOLE=|CONFIG_FB_SIMPLE=|CONFIG_FRAMEBUFFER_CONSOLE=|CONFIG_DEBUG_INFO=|LOCALVERSION=' "$KOUT/.config" || true
+  grep -E 'CONFIG_ARM64=|CONFIG_SM_GCC_7250=|CONFIG_SM_GPUCC_7250=|CONFIG_PINCTRL_SM7250=|CONFIG_QCOM_CLK_RPMH=|CONFIG_QCOM_RPMHPD=|CONFIG_SCSI_UFS_QCOM=|CONFIG_PHY_QCOM_QMP=|CONFIG_SERIAL_QCOM_GENI=|CONFIG_SERIAL_QCOM_GENI_CONSOLE=|CONFIG_FB_SIMPLE=|CONFIG_FRAMEBUFFER_CONSOLE=|CONFIG_FONT_8x16=|CONFIG_USB_DWC3=|CONFIG_USB_DWC3_QCOM=|CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM=|CONFIG_DRM_MSM=|CONFIG_ARM_SMMU=|CONFIG_DEBUG_INFO=|LOCALVERSION=' "$KOUT/.config" || true
 } | tee -a "$SUMMARY"
 
 say "== [4/8] build Image + dtb (this is the long step) =="
@@ -85,7 +93,7 @@ if ! python3 scripts/gen_font.py kernel/lib/fonts/font_8x16.c tools/fbkbd/font8x
   say "WARN: gen_font failed, fallback to zero font"
   printf 'static const unsigned char font8x16[256*16] = {0};\n' > tools/fbkbd/font8x16.h
 fi
-aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -o fbkbd tools/fbkbd/fbkbd.c -I tools/fbkbd 2>&1 | head -30 | tee -a "$SUMMARY" || true
+aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -I/usr/aarch64-linux-gnu/include -o fbkbd tools/fbkbd/fbkbd.c -I tools/fbkbd 2>&1 | head -30 | tee -a "$SUMMARY" || true
 if [ -x fbkbd ]; then aarch64-linux-gnu-strip fbkbd || true; fi
 ls -l fbkbd 2>&1 | tee -a "$SUMMARY" || true
 

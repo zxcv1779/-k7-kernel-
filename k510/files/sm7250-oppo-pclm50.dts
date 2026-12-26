@@ -203,3 +203,30 @@
 	vdda-pll-supply = <&vreg_l9a_1p2>;
 	status = "okay";
 };
+
+&usb_1 {
+	status = "okay";
+};
+
+&qusb_1_phy {
+	vdda-pll-supply = <&vreg_l5a_0p875>;
+	vdda33-supply = <&vreg_l2a_3p0>;
+	vdda18-supply = <&vreg_l12a_1p8>;
+	status = "okay";
+};
+
+&gpucc {
+	status = "disabled";
+};
+
+&gpu_smmu {
+	status = "disabled";
+};
+
+&gpu {
+	status = "disabled";
+};
+
+&gmu {
+	status = "disabled";
+};

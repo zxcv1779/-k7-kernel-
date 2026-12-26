@@ -55,9 +55,13 @@ def main():
          "dtb-$(CONFIG_ARCH_QCOM)\t+= sm7250-oppo-pclm50.dtb\n")
 
     os.makedirs(os.path.join(root, "include/dt-bindings/clock"), exist_ok=True)
-    open(os.path.join(root, "include/dt-bindings/clock/qcom,sm7250-gcc.h"),
-         "w", encoding="utf-8").write(
-        open(os.path.join(FILES, "qcom,sm7250-gcc.h"), encoding="utf-8").read())
+    for dst, srcf in (
+        ("include/dt-bindings/clock/qcom,sm7250-gcc.h", "qcom,sm7250-gcc.h"),
+        ("include/dt-bindings/clock/qcom,gpucc-sm7250.h", "qcom,gpucc-sm7250.h"),
+        ("drivers/clk/qcom/gpucc-sm7250.c", "gpucc-sm7250.c"),
+    ):
+        open(os.path.join(root, dst), "w", encoding="utf-8").write(
+            open(os.path.join(FILES, srcf), encoding="utf-8").read())
 
     # ------------------------------------------------- gcc-sm7250 (7.3 -> 5.10)
     gcc = fetch("drivers/clk/qcom/gcc-sm7250.c")
@@ -101,12 +105,20 @@ def main():
 \thelp
 \t  Support for the global clock controller on SM7250 devices.
 
+config SM_GPUCC_7250
+\ttristate "SM7250 Graphics Clock Controller"
+\tselect SM_GCC_7250
+\tselect QCOM_GDSC
+\thelp
+\t  Support for the graphics clock controller on SM7250 devices.
+
 config SM_GPUCC_8150
 """)
     edit(root, "drivers/clk/qcom/Makefile",
          "obj-$(CONFIG_SM_GCC_8250) += gcc-sm8250.o\n",
          "obj-$(CONFIG_SM_GCC_8250) += gcc-sm8250.o\n"
-         "obj-$(CONFIG_SM_GCC_7250) += gcc-sm7250.o\n")
+         "obj-$(CONFIG_SM_GCC_7250) += gcc-sm7250.o\n"
+         "obj-$(CONFIG_SM_GPUCC_7250) += gpucc-sm7250.o\n")
 
     # -------------------------------------------- pinctrl-sm7250 (7.3 -> 5.10)
     pin = fetch("drivers/pinctrl/qcom/pinctrl-sm7250.c")
@@ -473,6 +485,31 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t */
 \tif ((hba->capabilities & MASK_64_ADDRESSING_SUPPORT) &&
 \t    !of_device_is_compatible(hba->dev->of_node, "qcom,sm7250-ufshc")) {""")
+
+    # ------------------------------------------------------ Adreno 620 (compile level)
+    edit(root, "drivers/gpu/drm/msm/adreno/adreno_device.c",
+         """\t}, {
+\t\t.rev = ADRENO_REV(6, 5, 0, ANY_ID),
+\t\t.revn = 650,
+\t\t.name = "A650",""",
+         """\t}, {
+\t\t/* SM7250 (lito) Adreno 620: treated as A650 family in 5.10 */
+\t\t.rev = ADRENO_REV(6, 2, 0, ANY_ID),
+\t\t.revn = 650,
+\t\t.name = "A620",
+\t\t.fw = {
+\t\t\t[ADRENO_FW_SQE] = "a650_sqe.fw",
+\t\t\t[ADRENO_FW_GMU] = "a650_gmu.bin",
+\t\t},
+\t\t.gmem = SZ_512K,
+\t\t.inactive_period = DRM_MSM_INACTIVE_PERIOD,
+\t\t.init = a6xx_gpu_init,
+\t\t.zapfw = "a620_zap.mdt",
+\t\t.hwcg = a650_hwcg,
+\t}, {
+\t\t.rev = ADRENO_REV(6, 5, 0, ANY_ID),
+\t\t.revn = 650,
+\t\t.name = "A650",""")
 
     print("OK: SM7250 5.10 patches applied to", root)
 
