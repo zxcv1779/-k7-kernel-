@@ -167,6 +167,26 @@ jobs:
           if not os.path.exists('include/linux/pgtable.h'):
               io.open('include/linux/pgtable.h', 'w').write('#include <asm/pgtable.h>\n')
               print('pgtable.h shim created')
+          # run5 link fixes: merge .bss.rtic into main .bss + define failed-genksyms CRC as absolute 0
+          python3 - <<'PY'
+          import io, re
+          p = 'arch/arm64/kernel/vmlinux.lds.S'
+          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
+          inc = '#include <asm-generic/vmlinux.lds.h>'
+          if 'BSS_FIRST_SECTIONS KEEP(*(.bss.rtic))' not in s:
+              assert inc in s, 'vmlinux.lds.S include missing'
+              s = s.replace(inc, inc + '\n#define BSS_FIRST_SECTIONS KEEP(*(.bss.rtic))', 1)
+          s2, n = re.subn(r'\.bss\s*:\s*\{[^}]*RTIC_BSS[^}]*\}', '/* RTIC_BSS merged into main .bss via BSS_FIRST_SECTIONS */', s, count=1)
+          io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s2)
+          print('vmlinux.lds.S rtic merged, removed=%d' % n)
+          mk = 'arch/arm64/Makefile'
+          s = io.open(mk, encoding='utf-8', errors='surrogateescape').read()
+          flag = 'LDFLAGS_vmlinux += --defsym=__crc_gsi_write_channel_scratch=0'
+          if flag not in s:
+              if not s.endswith('\n'): s += '\n'
+              s += flag + '\n'
+              io.open(mk, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+              print('added defsym for gsi CRC')
           PY
           for m in techpack/camera/Makefile; do
             if [ -f "$m" ] && ! grep -q 'filter-out -mgeneral-regs-only' "$m"; then printf 'KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))\n' >> "$m"; echo patched $m; fi
