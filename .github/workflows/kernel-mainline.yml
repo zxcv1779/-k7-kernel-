@@ -1,11 +1,11 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编 v4：
-#   主线树 -> 解码 patchew SM7250 v18 mbox 逐个 git apply（已合入的自动跳过）
-#   -> 注入 K7 board dts -> K7 配置片段 -> 编译 Image + sm7250-oppo-pclm50.dtb
-#   -> Alpine minirootfs + initramfs/init -> mkbootimg header_v2 打包 boot.img -> Artifacts
-# 实测（2026-12-26 master a79543c10）：v18 的 1/2/3/6/7 已被主线吸收，只有 4/5/8 还能贴上；
-#   其中 8 = sm7250.dtsi（必需），5 = lmh sm7250 支持。
+# 主线 Linux 内核云编 v5：
+#   v4 基础上：构建目录 O=../kout 移出源码树（解决 Cache save failed：整目录超 10GB），
+#   改用 ccache 缓存编译产物；并在 K7 board dts 中加入 USB0（dwc3 + HS/SS PHY）节点，
+#   让 initramfs 的 USB gadget（ACM 串口 + ECM 网卡）在真机上有控制器可用。
+#   v4：主线树 -> 解码 patchew SM7250 v18 mbox 逐个 git apply -> 注入 K7 dts -> Image + dtb
+#       -> Alpine minirootfs + initramfs/init -> mkbootimg header_v2 -> boot.img
 
 on:
   workflow_dispatch:
@@ -36,6 +36,10 @@ concurrency:
 env:
   ARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
+  CC: ccache aarch64-linux-gnu-gcc
+  CCACHE_DIR: /home/runner/.ccache
+  CCACHE_MAXSIZE: 2G
+  KOUT: ${{ github.workspace }}/kout
   SM7250_MBOX_URL: https://patchew.org/linux/20261206-sm7250-v18-0-954befb935bb@gmail.com/mbox
   SM7250_MBOX_LORE: https://lore.kernel.org/all/20261206-sm7250-v18-0-954befb935bb@gmail.com/t.mbox.gz
   K7_DTB: sm7250-oppo-pclm50.dtb
@@ -57,20 +61,28 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends \
             gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
             flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
-            device-tree-compiler python3 rsync lz4 zstd
+            device-tree-compiler python3 rsync lz4 zstd ccache
           aarch64-linux-gnu-gcc --version | head -1
+          ccache --version | head -1
           git config --global user.name  "github-actions"
           git config --global user.email "actions@github.com"
           git config --global --add safe.directory '*'
 
-      - name: 恢复内核源码 + out 缓存
-        id: cache-restore
+      - name: 恢复 ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-k7-${{ inputs.kernel_ref || 'master' }}-${{ github.run_number }}
+          restore-keys: |
+            ccache-k7-${{ inputs.kernel_ref || 'master' }}-
+
+      - name: 恢复内核源码缓存
         uses: actions/cache/restore@v4
         with:
           path: kernel
-          key: mainline-k7-v3-${{ inputs.kernel_ref || 'master' }}
+          key: mainline-k7-src-${{ inputs.kernel_ref || 'master' }}-${{ github.run_number }}
           restore-keys: |
-            mainline-k7-v3-
+            mainline-k7-src-${{ inputs.kernel_ref || 'master' }}-
 
       - name: 拉取/更新主线内核
         run: |
@@ -80,8 +92,9 @@ jobs:
             cd kernel
             git fetch --depth 1 origin "$REF" || git fetch origin "$REF" || true
             git reset --hard FETCH_HEAD
-            git clean -fdxq -e out
+            git clean -fdxq
           else
+            rm -rf kernel
             git clone --depth 1 --single-branch --branch "$REF" \
               https://github.com/torvalds/linux.git kernel \
               || git clone --depth 1 --single-branch --branch "$REF" \
@@ -90,6 +103,8 @@ jobs:
           fi
           echo "KERNEL_HEAD=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           df -h .
+          ccache -M "$CCACHE_MAXSIZE" || true
+          ccache -z || true
 
       - name: 应用 SM7250 补丁（逐个尝试，已合入的跳过）
         run: |
@@ -130,7 +145,7 @@ jobs:
         run: |
           cd kernel
           DEFCONFIG="${{ inputs.defconfig || 'defconfig' }}"
-          make O=out ARCH=arm64 "$DEFCONFIG"
+          make O="$KOUT" ARCH=arm64 "$DEFCONFIG"
           if [ -f ../k7-mainline.fragment ]; then
             echo "--- 应用 K7 配置片段 ---"
             while IFS= read -r line; do
@@ -138,28 +153,29 @@ jobs:
               name="${line%%=*}"; val="=${line#*=}"
               name="${name#CONFIG_}"
               if [ "${val}" = "=m" ]; then
-                scripts/config --file out/.config --module "$name"
+                scripts/config --file "$KOUT/.config" --module "$name"
               else
-                scripts/config --file out/.config --enable "$name"
+                scripts/config --file "$KOUT/.config" --enable "$name"
               fi
             done < ../k7-mainline.fragment
           fi
-          make O=out ARCH=arm64 olddefconfig
+          make O="$KOUT" ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|LOCALVERSION=' out/.config || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|LOCALVERSION=' "$KOUT/.config" || true
 
       - name: 编译 Image + K7 dtb
         run: |
           cd kernel
           export LC_ALL=C LANG=C
           set -o pipefail
-          make -k O=out ARCH=arm64 -j"$(nproc)" Image qcom/${{ env.K7_DTB }} 2>&1 | tee /tmp/build.log || true
+          make -k O="$KOUT" ARCH=arm64 -j"$(nproc)" Image qcom/${{ env.K7_DTB }} 2>&1 | tee /tmp/build.log || true
           echo "========== ERRORS =========="
           grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous|ERROR|Warning \(' /tmp/build.log | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
-          ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} 2>&1 || true
+          ccache -s || true
+          ls -l "$KOUT/arch/arm64/boot/Image" "$KOUT/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }}" 2>&1 || true
 
       - name: 制作最小 initramfs（Alpine minirootfs + init）
         run: |
@@ -178,9 +194,9 @@ jobs:
           set -e
           git clone -q --depth 1 --branch lineage-22.2 https://github.com/LineageOS/android_system_tools_mkbootimg.git /tmp/mkb
           python3 /tmp/mkb/mkbootimg.py \
-            --kernel kernel/out/arch/arm64/boot/Image \
+            --kernel "$KOUT/arch/arm64/boot/Image" \
             --ramdisk initramfs.cpio.gz \
-            --dtb kernel/out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} \
+            --dtb "$KOUT/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }}" \
             --base 0x00000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 \
             --tags_offset 0x00000100 --pagesize 4096 --header_version 2 \
             --cmdline "$K7_CMDLINE" \
@@ -188,22 +204,30 @@ jobs:
           ls -l boot.img
           python3 /tmp/mkb/unpack_bootimg.py --boot_img boot.img --out /tmp/unpacked | head -20
 
-      - name: 保存内核源码 + out 缓存（失败也存）
+      - name: 保存 ccache（失败也存）
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-k7-${{ inputs.kernel_ref || 'master' }}-${{ github.run_number }}
+
+      - name: 保存主线源码缓存（失败也存）
         if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: kernel
-          key: mainline-k7-v3-${{ inputs.kernel_ref || 'master' }}
+          key: mainline-k7-src-${{ inputs.kernel_ref || 'master' }}-${{ github.run_number }}
 
       - name: 收集产物
         run: |
           mkdir -p art
-          cp kernel/out/arch/arm64/boot/Image art/ 2>/dev/null || true
-          cp kernel/out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} art/ 2>/dev/null || true
-          cp kernel/out/.config art/config.txt 2>/dev/null || true
-          cp kernel/out/System.map art/ 2>/dev/null || true
-          cp kernel/out/Module.symvers art/ 2>/dev/null || true
+          cp "$KOUT/arch/arm64/boot/Image" art/ 2>/dev/null || true
+          cp "$KOUT/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }}" art/ 2>/dev/null || true
+          cp "$KOUT/.config" art/config.txt 2>/dev/null || true
+          cp "$KOUT/System.map" art/ 2>/dev/null || true
+          cp "$KOUT/Module.symvers" art/ 2>/dev/null || true
           cp kernel/build.log art/ 2>/dev/null || true
           cp boot.img initramfs.cpio.gz art/ 2>/dev/null || true
           ls -la art/
