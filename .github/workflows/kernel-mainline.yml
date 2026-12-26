@@ -1,8 +1,9 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编 v3：
+# 主线 Linux 内核云编 v4：
 #   主线树 -> 解码 patchew SM7250 v18 mbox 逐个 git apply（已合入的自动跳过）
-#   -> 注入 K7 board dts -> K7 配置片段 -> 编译 Image + sm7250-oppo-pclm50.dtb -> Artifacts
+#   -> 注入 K7 board dts -> K7 配置片段 -> 编译 Image + sm7250-oppo-pclm50.dtb
+#   -> Alpine minirootfs + initramfs/init -> mkbootimg header_v2 打包 boot.img -> Artifacts
 # 实测（2026-12-26 master a79543c10）：v18 的 1/2/3/6/7 已被主线吸收，只有 4/5/8 还能贴上；
 #   其中 8 = sm7250.dtsi（必需），5 = lmh sm7250 支持。
 
@@ -23,6 +24,7 @@ on:
       - 'patches/**'
       - 'k7-mainline.fragment'
       - 'dts/**'
+      - 'initramfs/**'
 
 permissions:
   contents: read
@@ -37,6 +39,8 @@ env:
   SM7250_MBOX_URL: https://patchew.org/linux/20261206-sm7250-v18-0-954befb935bb@gmail.com/mbox
   SM7250_MBOX_LORE: https://lore.kernel.org/all/20261206-sm7250-v18-0-954befb935bb@gmail.com/t.mbox.gz
   K7_DTB: sm7250-oppo-pclm50.dtb
+  ALPINE_TAR: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz
+  K7_CMDLINE: "earlycon=msm_geni_serial,0x988000 console=ttyMSM0,115200n8 loglevel=8 ignore_loglevel keep_bootcon"
 
 jobs:
   build:
@@ -142,7 +146,7 @@ jobs:
           fi
           make O=out ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ECM|LOCALVERSION=' out/.config || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|LOCALVERSION=' out/.config || true
 
       - name: 编译 Image + K7 dtb
         run: |
@@ -156,6 +160,33 @@ jobs:
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
           ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} 2>&1 || true
+
+      - name: 制作最小 initramfs（Alpine minirootfs + init）
+        run: |
+          set -e
+          curl -fsSL -m 240 -o /tmp/alpine.tar.gz "$ALPINE_TAR"
+          rm -rf /tmp/irfs && mkdir -p /tmp/irfs
+          tar -xzf /tmp/alpine.tar.gz -C /tmp/irfs
+          cp initramfs/init /tmp/irfs/init && chmod +x /tmp/irfs/init
+          rm -rf /tmp/irfs/var/cache/apk/*
+          cd /tmp/irfs
+          find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$GITHUB_WORKSPACE/initramfs.cpio.gz"
+          ls -l "$GITHUB_WORKSPACE/initramfs.cpio.gz"
+
+      - name: 打包 boot.img（header_v2, dtb 内嵌）
+        run: |
+          set -e
+          git clone -q --depth 1 --branch lineage-22.2 https://github.com/LineageOS/android_system_tools_mkbootimg.git /tmp/mkb
+          python3 /tmp/mkb/mkbootimg.py \
+            --kernel kernel/out/arch/arm64/boot/Image \
+            --ramdisk initramfs.cpio.gz \
+            --dtb kernel/out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} \
+            --base 0x00000000 --kernel_offset 0x00008000 --ramdisk_offset 0x01000000 \
+            --tags_offset 0x00000100 --pagesize 4096 --header_version 2 \
+            --cmdline "$K7_CMDLINE" \
+            -o boot.img
+          ls -l boot.img
+          python3 /tmp/mkb/unpack_bootimg.py --boot_img boot.img --out /tmp/unpacked | head -20
 
       - name: 保存内核源码 + out 缓存（失败也存）
         if: always()
@@ -174,6 +205,7 @@ jobs:
           cp kernel/out/System.map art/ 2>/dev/null || true
           cp kernel/out/Module.symvers art/ 2>/dev/null || true
           cp kernel/build.log art/ 2>/dev/null || true
+          cp boot.img initramfs.cpio.gz art/ 2>/dev/null || true
           ls -la art/
 
       - name: 上传 Artifacts
@@ -184,8 +216,9 @@ jobs:
           path: art/
           if-no-files-found: warn
 
-      - name: Image + dtb 缺失判定
+      - name: 产物缺失判定
         run: |
           test -f art/Image || { echo "::error::IMAGE_MISSING"; exit 1; }
           test -f art/${{ env.K7_DTB }} || { echo "::error::DTB_MISSING"; exit 1; }
-          echo "OK: Image + K7 dtb 已产出"
+          test -f art/boot.img || { echo "::error::BOOTIMG_MISSING"; exit 1; }
+          echo "OK: Image + K7 dtb + boot.img 已产出"
