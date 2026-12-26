@@ -19,7 +19,6 @@ jobs:
             sukisu: ""
 
     env:
-      KDIR: kernel/msm-4.19
       CCVAL: clang-12 --target=aarch64-linux-gnu -B/opt/xtools/
 
     steps:
@@ -38,7 +37,6 @@ jobs:
           git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_oppo_sm7250.git kernel/msm-4.19
           git clone --depth 1 -b "$BR" https://github.com/oppo-source/android_kernel_modules_and_devicetree_oppo_sm7250.git _prop
           cp -a _prop/vendor ./vendor
-          # merge techpack (keep techpack/stub etc. from kernel repo)
           cp -a _prop/kernel/msm-4.19/techpack/. kernel/msm-4.19/techpack/
           rm -rf _prop
           cd kernel/msm-4.19
@@ -51,9 +49,8 @@ jobs:
           done
           echo "--- 19125 dts ---"
           ls arch/arm64/boot/dts/vendor/19125 2>/dev/null | head -5 || echo NO_19125_DTS
-          echo "--- broken symlinks (non doc) ---"
-          find -L . -type l 2>/dev/null | grep -v Documentation | head -40
           echo "BROKEN_COUNT=$(find -L . -type l 2>/dev/null | wc -l)"
+          find -L . -type l 2>/dev/null | grep -v Documentation | head -30
           ls techpack
 
       - name: Integrate SukiSU builtin (4.19 non-GKI)
@@ -112,8 +109,7 @@ jobs:
         run: |
           cd kernel/msm-4.19
           python3 - <<'PY'
-          import io, os
-          # gcc-wrapper.py py2 -> py3
+          import io, os, re
           p = 'scripts/gcc-wrapper.py'
           if os.path.exists(p):
               s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
@@ -124,11 +120,9 @@ jobs:
               s = s.replace("print ' '.join(args), str(e)", "print(' '.join(args), str(e))")
               io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
               print('gcc-wrapper.py py3 fixed')
-          # boot_state_exit no-op (OPPO rootguard blocks su/root modifications)
           rg = 'arch/arm64/kernel/rootguard/oplus_guard_general.c'
           if os.path.exists(rg):
               s = io.open(rg, encoding='utf-8', errors='surrogateescape').read()
-              import re
               s2, n = re.subn(r'static\s+void\s+__exit\s+boot_state_exit\s*\(\s*void\s*\)\s*\{[^}]*\}',
                               'static void __exit boot_state_exit(void)\n{\n\treturn;\n}', s, count=1)
               if n:
@@ -136,14 +130,12 @@ jobs:
                   print('rootguard boot_state_exit disabled')
               else:
                   print('WARN boot_state_exit pattern not found')
-          # stpcpy for clang12 (4.19 lacks implementation)
           lp = 'lib/string.c'
           s = io.open(lp, encoding='utf-8', errors='surrogateescape').read()
           if 'char *stpcpy' not in s:
               s += '\nchar *stpcpy(char *dest, const char *src)\n{\n\tchar *p = dest;\n\twhile ((*p++ = *src++) != \'\\0\')\n\t\t;\n\treturn --p;\n}\nEXPORT_SYMBOL(stpcpy);\n'
               io.open(lp, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
               print('stpcpy added')
-          # UFSHPB off but driver references ufsplus_hpb_status
           u = 'drivers/scsi/oufs/ufshcd.c'
           if os.path.exists(u):
               s = io.open(u, encoding='utf-8', errors='surrogateescape').read()
@@ -162,7 +154,6 @@ jobs:
                   s = s.replace(old, new, 1)
                   io.open(u, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
                   print('patched ufsplus_hpb_status')
-          # 4.19 lacks include/linux/pgtable.h
           if not os.path.exists('include/linux/pgtable.h'):
               io.open('include/linux/pgtable.h', 'w').write('#include <asm/pgtable.h>\n')
               print('pgtable.h shim created')
@@ -187,14 +178,12 @@ jobs:
           cd kernel/msm-4.19
           mkdir -p out
           cp k7-stock.config out/.config
-          KSUFLAG="-d KSU"
-          EXTRA=""
-          if [ "$SUKSU" = "1" ]; then EXTRA="-e KSU -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU"; fi
-          CC="$CCVAL" LD=aarch64-linux-gnu-ld scripts/config --file out/.config \
-            -d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES \
-            -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP \
-            -e SECTION_MISMATCH_WARN_ONLY -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE \
-            --set-str LOCALVERSION "" $KSUFLAG $EXTRA
+          KARGS=(-d DEBUG_SPINLOCK -d DEBUG_SPINLOCK_BITE_ON_BUG -d DEBUG_ALIGN_RODATA -d DEBUG_MUTEXES
+                 -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP
+                 -e SECTION_MISMATCH_WARN_ONLY -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE
+                 --set-str LOCALVERSION "" -d KSU)
+          if [ "$SUKSU" = "1" ]; then KARGS+=(-e KSU -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU); fi
+          scripts/config --file out/.config "${KARGS[@]}"
           python3 - <<'PY'
           import io
           p='scripts/setlocalversion'
@@ -206,10 +195,15 @@ jobs:
           io.open(p,'w',encoding='utf-8',newline='\n').write(s)
           print('setlocalversion forced -perf+')
           PY
-          MAKEVARS="ARCH=arm64 O=out CONFIG_SHELL=/bin/bash LD=aarch64-linux-gnu-ld CC=$CCVAL AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++"
-          make $MAKEVARS olddefconfig
+          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash \
+            LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            HOSTCC=gcc HOSTCXX=g++ olddefconfig
           scripts/config --file out/.config -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE --set-str LOCALVERSION ""
-          make $MAKEVARS olddefconfig
+          make O=out ARCH=arm64 CONFIG_SHELL=/bin/bash \
+            LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as \
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            HOSTCC=gcc HOSTCXX=g++ olddefconfig
           echo "========== KEY CONFIG =========="
           grep -E 'CONFIG_(MODULES|MODVERSIONS|MODULE_SIG|KPROBES|KRETPROBES|LOCALVERSION|KSU|KPM|EROFS_FS|EROFS_FS_ZIP|ARM64_ERRATUM_1542419)[= ]' out/.config || true
 
@@ -220,7 +214,7 @@ jobs:
           printf 'obj-m := p.o\n' > /tmp/probe/Makefile
           printf '#include <linux/module.h>\nMODULE_LICENSE("GPL");\n' > /tmp/probe/p.c
           make O=out ARCH=arm64 M=/tmp/probe modules \
-            LD=aarch64-linux-gnu-ld CC="$CCVAL" AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ 2>&1 | tail -6 || true
           SZ=$(readelf -S --wide /tmp/probe/p.ko 2>/dev/null | awk '/this_module/ {print $6}')
           echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832 (0x340)"
@@ -241,7 +235,7 @@ jobs:
             OPLUS_FEATURE_PXLW_IRIS5=yes OPLUS_FEATURE_UFS_SHOW_LATENCY=yes OPLUS_FEATURE_UFSPLUS=yes \
             OPLUS_FEATURE_WIFI_ROUTERBOOST=yes OPLUS_FEATURE_PADL_STATISTICS=yes OPLUS_FEATURE_MEMLEAK_DETECT=yes \
             OPLUS_FEATURE_PROCESS_RECLAIM=yes \
-            LD=aarch64-linux-gnu-ld CC="$CCVAL" AS=aarch64-linux-gnu-as \
+            LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as \
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             HOSTCC=gcc HOSTCXX=g++ DTC_EXT=/usr/bin/dtc \
             KCFLAGS="-Wno-error=implicit-function-declaration -Wno-error=strict-prototypes -Wno-error=incompatible-pointer-types -fgnu89-inline" \
