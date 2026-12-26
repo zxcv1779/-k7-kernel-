@@ -1,5 +1,12 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
+# 主线 Linux 内核云编 v5：
+#   v4 基础上：构建目录 O=../kout 移出源码树（解决 Cache save failed：整目录超 10GB），
+#   改用 ccache 缓存编译产物；并在 K7 board dts 中加入 USB0（dwc3 + HS/SS PHY）节点，
+#   让 initramfs 的 USB gadget（ACM 串口 + ECM 网卡）在真机上有控制器可用。
+#   v4：主线树 -> 解码 patchew SM7250 v18 mbox 逐个 git apply -> 注入 K7 dts -> Image + dtb
+#       -> Alpine minirootfs + initramfs/init -> mkbootimg header_v2 -> boot.img
+
 on:
   workflow_dispatch:
     inputs:
@@ -17,10 +24,11 @@ on:
       - 'patches/**'
       - 'k7-mainline.fragment'
       - 'dts/**'
+      - 'panel/**'
+      - 'firmware/**'
       - 'initramfs/**'
       - 'tools/**'
       - 'scripts/**'
-      - 'firmware/**'
 
 permissions:
   contents: write
@@ -48,7 +56,7 @@ jobs:
     timeout-minutes: 330
 
     steps:
-      - name: 检出本仓库（配置片段/dts/本地补丁/固件）
+      - name: 检出本仓库（配置片段/dts/本地补丁）
         uses: actions/checkout@v4
 
       - name: 安装依赖
@@ -101,7 +109,7 @@ jobs:
           ccache -M "$CCACHE_MAXSIZE" || true
           ccache -z || true
 
-      - name: 本地补丁（patches/mainline + avicii GT9886 触屏 + 上游 AMS644VK04 面板驱动）
+      - name: 本地补丁（patches/mainline，可选）
         run: |
           cd kernel
           shopt -s nullglob
@@ -112,14 +120,13 @@ jobs:
           if curl -fsSL -o /tmp/avicii-touch.patch https://raw.githubusercontent.com/lazybrar/avicii-mainline/main/patches/10-touch.patch; then
             if git apply --whitespace=nowarn /tmp/avicii-touch.patch; then echo "applied(avicii) touch patch"; else echo "WARN: avicii touch patch failed to apply"; fi
           else echo "WARN: cannot fetch avicii touch patch"; fi
-          # Samsung AMS644VK04 panel driver (upstream in Linux 7.5; fork lacks it)
-          if curl -fsSL -o drivers/gpu/drm/panel/panel-samsung-ams644vk04.c https://raw.githubusercontent.com/torvalds/linux/master/drivers/gpu/drm/panel/panel-samsung-ams644vk04.c; then
-            grep -q 'DRM_PANEL_SAMSUNG_AMS644VK04' drivers/gpu/drm/panel/Makefile || \
-              echo 'obj-$(CONFIG_DRM_PANEL_SAMSUNG_AMS644VK04) += panel-samsung-ams644vk04.o' >> drivers/gpu/drm/panel/Makefile
-            grep -q 'DRM_PANEL_SAMSUNG_AMS644VK04' drivers/gpu/drm/panel/Kconfig || \
-              python3 -c 'p="drivers/gpu/drm/panel/Kconfig";s=open(p).read();e="config DRM_PANEL_SAMSUNG_AMS644VK04\n\ttristate \"Samsung AMS644VK04 panel\"\n\tdepends on OF\n\tdepends on DRM_MIPI_DSI\n\tdepends on BACKLIGHT_CLASS_DEVICE\n\tdepends on GPIOLIB\n\tdepends on REGULATOR\n\tselect DRM_DISPLAY_DSC_HELPER\n\tselect DRM_DISPLAY_HELPER\n\thelp\n\t  Samsung AMS644VK04 FHD Plus (1080x2400) DSC command mode AMOLED panel.\n\n";i=s.index("config DRM_PANEL_SAMSUNG_S6E88A0_AMS427AP24");open(p,"w").write(s[:i]+e+s[i:])'
-            echo "added upstream AMS644VK04 panel driver"
-          else echo "WARN: cannot fetch upstream AMS644VK04 panel driver"; fi
+          # Samsung AMS644VA04 panel driver (real OPPO K7 panel; sequences from OEM dtbo)
+          cp ../panel/panel-samsung-ams644va04.c drivers/gpu/drm/panel/
+          grep -q 'DRM_PANEL_SAMSUNG_AMS644VA04' drivers/gpu/drm/panel/Makefile || \
+            echo 'obj-$(CONFIG_DRM_PANEL_SAMSUNG_AMS644VA04) += panel-samsung-ams644va04.o' >> drivers/gpu/drm/panel/Makefile
+          grep -q 'DRM_PANEL_SAMSUNG_AMS644VA04' drivers/gpu/drm/panel/Kconfig || \
+            python3 -c 'p="drivers/gpu/drm/panel/Kconfig";s=open(p).read();e="config DRM_PANEL_SAMSUNG_AMS644VA04\n\ttristate \"Samsung AMS644VA04 panel\"\n\tdepends on OF\n\tdepends on DRM_MIPI_DSI\n\tdepends on BACKLIGHT_CLASS_DEVICE\n\tdepends on GPIOLIB\n\tdepends on REGULATOR\n\tselect DRM_DISPLAY_HELPER\n\thelp\n\t  Samsung AMS644VA04 FHD Plus (1080x2400) 60Hz video mode AMOLED panel.\n\n";i=s.index("config DRM_PANEL_SAMSUNG_S6E88A0_AMS427AP24");open(p,"w").write(s[:i]+e+s[i:])'
+          echo "added K7 AMS644VA04 panel driver"
 
       - name: 注入 K7 board dts
         run: |
@@ -149,7 +156,7 @@ jobs:
           fi
           make O="$KOUT" ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|CONFIG_DRM_PANEL_SAMSUNG|CONFIG_TOUCHSCREEN_GOODIX|CONFIG_I2C_QCOM_GENI|LOCALVERSION=' "$KOUT/.config" || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|LOCALVERSION=' "$KOUT/.config" || true
 
       - name: 编译 Image + K7 dtb
         run: |
@@ -184,7 +191,7 @@ jobs:
           ls -l fbkbd
           test -x fbkbd
 
-      - name: 制作最小 initramfs（Alpine minirootfs + init + fbkbd + 可选 GPU 固件）
+      - name: 制作最小 initramfs（Alpine minirootfs + init + fbkbd）
         run: |
           set -e
           curl -fsSL -m 240 -o /tmp/alpine.tar.gz "$ALPINE_TAR"
