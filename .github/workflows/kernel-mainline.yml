@@ -1,8 +1,9 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编：拉主线树 -> aarch64 交叉编译 Image/dtb -> 上传 Artifacts
-# 现状：主线尚未合入 K7(PCLM50) 设备树，本流程先保证主线 Image 能编出来；
-#       后续把 sm7250 补丁系列放到 patches/mainline/，K7 配置项写到 k7-mainline.fragment。
+# 主线 Linux 内核云编 v2：
+#   主线树 -> 应用 SM7250 v18 补丁系列 -> 注入 K7 board dts -> K7 配置片段
+#   -> aarch64 交叉编译 Image + sm7250-oppo-pclm50.dtb -> 上传 Artifacts
+# 补丁来源（按顺序尝试）：patches/mainline/*.patch|*.mbox -> patchew v18 mbox -> lore mbox
 
 on:
   workflow_dispatch:
@@ -18,6 +19,9 @@ on:
   push:
     paths:
       - '.github/workflows/kernel-mainline.yml'
+      - 'patches/**'
+      - 'k7-mainline.fragment'
+      - 'dts/**'
 
 permissions:
   contents: read
@@ -29,6 +33,9 @@ concurrency:
 env:
   ARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
+  SM7250_MBOX_URL: https://patchew.org/linux/20261206-sm7250-v18-0-954befb935bb@gmail.com/mbox
+  SM7250_MBOX_LORE: https://lore.kernel.org/all/20261206-sm7250-v18-0-954befb935bb@gmail.com/t.mbox.gz
+  K7_DTB: sm7250-oppo-pclm50.dtb
 
 jobs:
   build:
@@ -36,7 +43,7 @@ jobs:
     timeout-minutes: 330
 
     steps:
-      - name: 检出本仓库（本地补丁/配置片段）
+      - name: 检出本仓库（本地补丁/配置片段/dts）
         uses: actions/checkout@v4
 
       - name: 安装依赖
@@ -47,44 +54,82 @@ jobs:
             flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
             device-tree-compiler python3 rsync lz4 zstd
           aarch64-linux-gnu-gcc --version | head -1
+          git config --global user.name  "github-actions"
+          git config --global user.email "actions@github.com"
+          git config --global --add safe.directory '*'
 
-      - name: 恢复编译产物缓存
+      - name: 恢复内核源码 + out 缓存
         id: cache-restore
         uses: actions/cache/restore@v4
         with:
-          path: kernel/out
-          key: mainline-k7-${{ inputs.kernel_ref || 'master' }}
+          path: kernel
+          key: mainline-k7-v2-${{ inputs.kernel_ref || 'master' }}
           restore-keys: |
-            mainline-k7-
+            mainline-k7-v2-
 
-      - name: 拉取主线内核
+      - name: 拉取/更新主线内核
         run: |
           REF="${{ inputs.kernel_ref || 'master' }}"
-          mkdir -p kernel
-          if [ ! -d kernel/.git ]; then
+          if [ -d kernel/.git ]; then
+            echo "缓存命中源码树，fetch 更新"
+            cd kernel
+            git fetch --depth 1 origin "$REF" || git fetch origin "$REF" || true
+            git reset --hard FETCH_HEAD
+            git clean -fdxq -e out
+          else
             git clone --depth 1 --single-branch --branch "$REF" \
               https://github.com/torvalds/linux.git kernel \
               || git clone --depth 1 --single-branch --branch "$REF" \
                 https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git kernel
+            cd kernel
           fi
-          cd kernel
-          git fetch --depth 1 origin "$REF" || true
-          git checkout -f "$REF"
-          echo "KERNEL_HEAD=$(git rev-parse --short HEAD)"
+          echo "KERNEL_HEAD=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           df -h .
 
-      - name: 应用本地补丁（如有）
+      - name: 应用 SM7250 补丁系列
         run: |
-          if [ -d patches/mainline ]; then
-            cd kernel
-            for p in ../patches/mainline/*.patch; do
-              [ -f "$p" ] || continue
-              echo "应用 $p"
-              git apply --whitespace=fix "$p" || exit 1
-            done
+          cd kernel
+          MBOX=""
+          if ls ../patches/mainline/*.patch ../patches/mainline/*.mbox >/dev/null 2>&1; then
+            echo "使用仓库内 patches/mainline"
           else
-            echo "暂无本地补丁（patches/mainline/ 不存在）"
+            mkdir -p /tmp/pm
+            for attempt in 1 2 3; do
+              if curl -fsSL -m 120 "$SM7250_MBOX_URL" -o /tmp/pm/sm7250.mbox && [ "$(stat -c %s /tmp/pm/sm7250.mbox)" -gt 50000 ]; then
+                echo "patchew mbox 下载成功"; break
+              fi
+              echo "patchew 失败，试 lore ($attempt)"
+              curl -fsSL -m 120 "$SM7250_MBOX_LORE" -o /tmp/pm/sm7250.mbox.gz && gunzip -c /tmp/pm/sm7250.mbox.gz > /tmp/pm/sm7250.mbox && break
+              sleep 5
+            done
+            MBOX=/tmp/pm/sm7250.mbox
           fi
+          if [ -n "$MBOX" ]; then
+            grep -c '^Subject:' "$MBOX" || true
+            git am --3way --whitespace=nowarn "$MBOX" || {
+              echo "========== git am 失败 =========="
+              git am --show-current-patch=diff | head -60 || true
+              git am --abort || true
+              echo "::error::SM7250 补丁系列在当前 master 上应用失败（冲突）"
+              exit 1
+            }
+          else
+            for p in ../patches/mainline/*.patch ../patches/mainline/*.mbox; do
+              [ -f "$p" ] || continue
+              echo "git am $p"
+              git am --3way --whitespace=nowarn "$p" || { git am --abort || true; echo "::error::$p 应用失败"; exit 1; }
+            done
+          fi
+          test -f arch/arm64/boot/dts/qcom/sm7250.dtsi || { echo "::error::sm7250.dtsi 未生成"; exit 1; }
+          echo "PATCH_OK"
+          git log --oneline -9
+
+      - name: 注入 K7 board dts
+        run: |
+          cd kernel
+          cp ../dts/*.dts arch/arm64/boot/dts/qcom/
+          echo "dtb-$(CONFIG_ARCH_QCOM) += ${{ env.K7_DTB }}" >> arch/arm64/boot/dts/qcom/Makefile
+          tail -3 arch/arm64/boot/dts/qcom/Makefile
 
       - name: 生成配置
         run: |
@@ -93,47 +138,51 @@ jobs:
           make O=out ARCH=arm64 "$DEFCONFIG"
           if [ -f ../k7-mainline.fragment ]; then
             echo "--- 应用 K7 配置片段 ---"
-            mapfile -t CFG < <(grep -vE '^\s*(#|$)' ../k7-mainline.fragment)
-            for c in "${CFG[@]}"; do
-              scripts/config --file out/.config --enable "$c"
-            done
+            while IFS= read -r line; do
+              case "$line" in ''|'#'*) continue;; esac
+              name="${line%%=*}"; val="=${line#*=}"
+              name="${name#CONFIG_}"
+              if [ "${val}" = "=m" ]; then
+                scripts/config --file out/.config --module "$name"
+              else
+                scripts/config --file out/.config --enable "$name"
+              fi
+            done < ../k7-mainline.fragment
           fi
           make O=out ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_OF=|CONFIG_LOCALVERSION=' out/.config || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ECM|LOCALVERSION=' out/.config || true
 
-      - name: 编译 Image + dtbs
+      - name: 编译 Image + K7 dtb
         run: |
           cd kernel
           export LC_ALL=C LANG=C
           set -o pipefail
-          make -k O=out ARCH=arm64 -j"$(nproc)" Image 2>&1 | tee /tmp/build.log || true
-          # dtbs 不作硬失败：主线目前尚无 K7 设备树
-          make -k O=out ARCH=arm64 -j"$(nproc)" dtbs 2>&1 | tee -a /tmp/build.log || true
+          make -k O=out ARCH=arm64 -j"$(nproc)" Image qcom/${{ env.K7_DTB }} 2>&1 | tee /tmp/build.log || true
           echo "========== ERRORS =========="
-          grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous' /tmp/build.log | head -40 || true
+          grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous|DTC.*ERROR|FATAL ERROR' /tmp/build.log | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
-          ls -l out/arch/arm64/boot/ 2>/dev/null || true
+          ls -l out/arch/arm64/boot/Image out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} 2>&1 || true
 
-      - name: 保存编译缓存（失败也存）
+      - name: 保存内核源码 + out 缓存（失败也存）
         if: always()
         continue-on-error: true
         uses: actions/cache/save@v4
         with:
-          path: kernel/out
-          key: mainline-k7-${{ inputs.kernel_ref || 'master' }}
+          path: kernel
+          key: mainline-k7-v2-${{ inputs.kernel_ref || 'master' }}
 
       - name: 收集产物
         run: |
           mkdir -p art
           cp kernel/out/arch/arm64/boot/Image art/ 2>/dev/null || true
+          cp kernel/out/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }} art/ 2>/dev/null || true
           cp kernel/out/.config art/config.txt 2>/dev/null || true
           cp kernel/out/System.map art/ 2>/dev/null || true
           cp kernel/out/Module.symvers art/ 2>/dev/null || true
           cp kernel/build.log art/ 2>/dev/null || true
-          find kernel/out/arch/arm64/boot/dts -name '*.dtb' -exec cp {} art/ \; 2>/dev/null || true
           ls -la art/
 
       - name: 上传 Artifacts
@@ -144,6 +193,8 @@ jobs:
           path: art/
           if-no-files-found: warn
 
-      - name: Image 缺失判定
+      - name: Image + dtb 缺失判定
         run: |
-          test -f art/Image || { echo "IMAGE_MISSING: 未产出 Image"; exit 1; }
+          test -f art/Image || { echo "::error::IMAGE_MISSING"; exit 1; }
+          test -f art/${{ env.K7_DTB }} || { echo "::error::DTB_MISSING"; exit 1; }
+          echo "OK: Image + K7 dtb 已产出"
