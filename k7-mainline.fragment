@@ -1,0 +1,22 @@
+# K7 (PCLM50) mainline kernel config fragment
+# 格式：CONFIG_XXX=y，CI 用 scripts/config 合并到 defconfig 后用 olddefconfig 结算
+
+# --- 串口（GENI debug uart, sm7250.dtsi 里的 uart2 @ 0x988000）---
+CONFIG_SERIAL_QCOM_GENI=y
+CONFIG_SERIAL_QCOM_GENI_CONSOLE=y
+
+# --- USB gadget：手机当虚拟网卡/串口，插电脑出 usb0 ---
+CONFIG_USB_GADGET=y
+CONFIG_USB_DWC3=y
+CONFIG_USB_DWC3_QCOM=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_CONFIGFS_ECM=y
+CONFIG_USB_CONFIGFS_RNDIS=y
+CONFIG_USB_CONFIGFS_F_SERIAL=y
+
+# --- 基础 ---
+CONFIG_ARCH_QCOM=y
+CONFIG_QCOM_RPMH=y
+CONFIG_QCOM_COMMAND_DB=y
+CONFIG_PINCTRL_MSM=y
+CONFIG_DEBUG_INFO_NONE=y
