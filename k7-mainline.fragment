@@ -1,8 +1,8 @@
-# K7 (PCLM50) mainline kernel config fragment — v8
+# K7 (PCLM50) mainline kernel config fragment — v9
 # 内核源：sm7250-mainline/linux_kernel（含 dispcc-sm7250 / pinctrl-sm7250 / DPU 6.1 / DSI reparent）
-# 参考 sm7250-mainline/docs/porting-filelist.md 的 CONFIG 清单 + 本机 USB/UFS/fbcon 需求
+# 参考 sm7250-mainline/docs/porting-filelist.md 的 CONFIG 清单 + 本机已有的 USB/UFS/fbcon 需求
 
-# --- 串口 / earlycon ---
+# --- 串口 / earlycon（QCOM_GENI_SE 是硬依赖，缺它旧defconfig会静默丢 GENI 串口）---
 CONFIG_QCOM_GENI_SE=y
 CONFIG_SERIAL_QCOM_GENI=y
 CONFIG_SERIAL_QCOM_GENI_CONSOLE=y
@@ -27,10 +27,11 @@ CONFIG_PINCTRL_QCOM_SPMI_PMIC=y
 CONFIG_ARCH_QCOM=y
 CONFIG_PINCTRL_MSM=y
 
-# --- 显示（DPU 6.1 + DSI 7nm PHY + AMS641RW01 面板）---
+# --- 显示（DPU 6.1 + DSI 7nm PHY + 面板）---
 CONFIG_DRM=y
 CONFIG_DRM_MSM=y
 CONFIG_DRM_PANEL_SAMSUNG_S6E3FC2X01=y
+CONFIG_DRM_PANEL_SAMSUNG_AMS644VK04=y
 CONFIG_REGULATOR_QCOM_LCDB=y
 CONFIG_BACKLIGHT_QCOM_WLED=y
 CONFIG_REGULATOR_QCOM_REFGEN=y
@@ -96,3 +97,10 @@ CONFIG_REGULATOR=y
 CONFIG_REGULATOR_QCOM_RPMH=y
 
 CONFIG_DEBUG_INFO_NONE=y
+
+# --- I2C / 触屏（Goodix GT9886，同 OnePlus Nord 参考设计）---
+CONFIG_I2C=y
+CONFIG_I2C_CHARDEV=y
+CONFIG_I2C_QCOM_GENI=y
+CONFIG_QCOM_GPI_DMA=y
+CONFIG_TOUCHSCREEN_GOODIX_GT9886=y
