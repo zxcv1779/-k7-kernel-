@@ -99,7 +99,7 @@ jobs:
           ccache -M "$CCACHE_MAXSIZE" || true
           ccache -z || true
 
-      - name: 本地补丁（patches/mainline + avicii GT9886 触屏驱动）
+      - name: 本地补丁（patches/mainline + avicii GT9886 触屏 + 上游 AMS644VK04 面板驱动）
         run: |
           cd kernel
           shopt -s nullglob
@@ -110,6 +110,14 @@ jobs:
           if curl -fsSL -o /tmp/avicii-touch.patch https://raw.githubusercontent.com/lazybrar/avicii-mainline/main/patches/10-touch.patch; then
             if git apply --whitespace=nowarn /tmp/avicii-touch.patch; then echo "applied(avicii) touch patch"; else echo "WARN: avicii touch patch failed to apply"; fi
           else echo "WARN: cannot fetch avicii touch patch"; fi
+          # Samsung AMS644VK04 panel driver (upstream in Linux 7.5; fork lacks it)
+          if curl -fsSL -o drivers/gpu/drm/panel/panel-samsung-ams644vk04.c https://raw.githubusercontent.com/torvalds/linux/master/drivers/gpu/drm/panel/panel-samsung-ams644vk04.c; then
+            grep -q 'DRM_PANEL_SAMSUNG_AMS644VK04' drivers/gpu/drm/panel/Makefile || \
+              echo 'obj-$(CONFIG_DRM_PANEL_SAMSUNG_AMS644VK04) += panel-samsung-ams644vk04.o' >> drivers/gpu/drm/panel/Makefile
+            grep -q 'DRM_PANEL_SAMSUNG_AMS644VK04' drivers/gpu/drm/panel/Kconfig || \
+              python3 -c 'p="drivers/gpu/drm/panel/Kconfig";s=open(p).read();e="config DRM_PANEL_SAMSUNG_AMS644VK04\n\ttristate \"Samsung AMS644VK04 panel\"\n\tdepends on OF\n\tdepends on DRM_MIPI_DSI\n\tdepends on BACKLIGHT_CLASS_DEVICE\n\tdepends on GPIOLIB\n\tdepends on REGULATOR\n\tselect DRM_DISPLAY_DSC_HELPER\n\tselect DRM_DISPLAY_HELPER\n\thelp\n\t  Samsung AMS644VK04 FHD Plus (1080x2400) DSC command mode AMOLED panel.\n\n";i=s.index("config DRM_PANEL_SAMSUNG_S6E88A0_AMS427AP24");open(p,"w").write(s[:i]+e+s[i:])'
+            echo "added upstream AMS644VK04 panel driver"
+          else echo "WARN: cannot fetch upstream AMS644VK04 panel driver"; fi
 
       - name: 注入 K7 board dts
         run: |
