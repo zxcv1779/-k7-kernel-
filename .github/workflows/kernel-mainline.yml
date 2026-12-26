@@ -1,9 +1,10 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编 v2：
-#   主线树 -> 应用 SM7250 v18 补丁系列 -> 注入 K7 board dts -> K7 配置片段
-#   -> aarch64 交叉编译 Image + sm7250-oppo-pclm50.dtb -> 上传 Artifacts
-# 补丁来源（按顺序尝试）：patches/mainline/*.patch|*.mbox -> patchew v18 mbox -> lore mbox
+# 主线 Linux 内核云编 v3：
+#   主线树 -> 解码 patchew SM7250 v18 mbox 逐个 git apply（已合入的自动跳过）
+#   -> 注入 K7 board dts -> K7 配置片段 -> 编译 Image + sm7250-oppo-pclm50.dtb -> Artifacts
+# 实测（2026-12-26 master a79543c10）：v18 的 1/2/3/6/7 已被主线吸收，只有 4/5/8 还能贴上；
+#   其中 8 = sm7250.dtsi（必需），5 = lmh sm7250 支持。
 
 on:
   workflow_dispatch:
@@ -43,7 +44,7 @@ jobs:
     timeout-minutes: 330
 
     steps:
-      - name: 检出本仓库（本地补丁/配置片段/dts）
+      - name: 检出本仓库（配置片段/dts/本地补丁）
         uses: actions/checkout@v4
 
       - name: 安装依赖
@@ -63,9 +64,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: kernel
-          key: mainline-k7-v2-${{ inputs.kernel_ref || 'master' }}
+          key: mainline-k7-v3-${{ inputs.kernel_ref || 'master' }}
           restore-keys: |
-            mainline-k7-v2-
+            mainline-k7-v3-
 
       - name: 拉取/更新主线内核
         run: |
@@ -86,50 +87,54 @@ jobs:
           echo "KERNEL_HEAD=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           df -h .
 
-      - name: 应用 SM7250 补丁系列
+      - name: 应用 SM7250 补丁（逐个尝试，已合入的跳过）
         run: |
           cd kernel
-          MBOX=""
-          if ls ../patches/mainline/*.patch ../patches/mainline/*.mbox >/dev/null 2>&1; then
-            echo "使用仓库内 patches/mainline"
-          else
-            mkdir -p /tmp/pm
+          mkdir -p /tmp/pm patches
+          shopt -s nullglob
+          for p in ../patches/mainline/*.patch; do
+            if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(repo) $p"; else echo "SKIP(repo) $p"; fi
+          done
+          if [ ! -f arch/arm64/boot/dts/qcom/sm7250.dtsi ]; then
+            rm -f /tmp/pm/*.patch
             for attempt in 1 2 3; do
-              if curl -fsSL -m 120 "$SM7250_MBOX_URL" -o /tmp/pm/sm7250.mbox && [ "$(stat -c %s /tmp/pm/sm7250.mbox)" -gt 50000 ]; then
+              if curl -fsSL -m 120 "$SM7250_MBOX_URL" -o /tmp/pm_sm7250.mbox && [ "$(stat -c %s /tmp/pm_sm7250.mbox)" -gt 50000 ]; then
                 echo "patchew mbox 下载成功"; break
               fi
               echo "patchew 失败，试 lore ($attempt)"
-              curl -fsSL -m 120 "$SM7250_MBOX_LORE" -o /tmp/pm/sm7250.mbox.gz && gunzip -c /tmp/pm/sm7250.mbox.gz > /tmp/pm/sm7250.mbox && break
+              curl -fsSL -m 120 "$SM7250_MBOX_LORE" -o /tmp/pm_sm7250.mbox.gz && gunzip -c /tmp/pm_sm7250.mbox.gz > /tmp/pm_sm7250.mbox && break
               sleep 5
             done
-            MBOX=/tmp/pm/sm7250.mbox
-          fi
-          if [ -n "$MBOX" ]; then
-            grep -c '^Subject:' "$MBOX" || true
-            git am --3way --whitespace=nowarn "$MBOX" || {
-              echo "========== git am 失败 =========="
-              git am --show-current-patch=diff | head -60 || true
-              git am --abort || true
-              echo "::error::SM7250 补丁系列在当前 master 上应用失败（冲突）"
-              exit 1
-            }
-          else
-            for p in ../patches/mainline/*.patch ../patches/mainline/*.mbox; do
-              [ -f "$p" ] || continue
-              echo "git am $p"
-              git am --3way --whitespace=nowarn "$p" || { git am --abort || true; echo "::error::$p 应用失败"; exit 1; }
+            python3 - <<'PY'
+import mailbox
+mb = mailbox.mbox('/tmp/pm_sm7250.mbox')
+for i, m in enumerate(mb):
+    part = m
+    if m.is_multipart():
+        for p in m.walk():
+            if p.get_content_type() == 'text/plain':
+                part = p
+                break
+    body = part.get_payload(decode=True) or b''
+    open(f'/tmp/pm/{i+1:02d}.patch', 'wb').write(body)
+    print(i+1, len(body), m.get('Subject', '').split(']')[-1].strip()[:70])
+PY
+            for p in /tmp/pm/*.patch; do
+              if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(mbox) $p"; else echo "SKIP(mbox) $p（大概率已被主线合入）"; fi
             done
           fi
-          test -f arch/arm64/boot/dts/qcom/sm7250.dtsi || { echo "::error::sm7250.dtsi 未生成"; exit 1; }
-          echo "PATCH_OK"
-          git log --oneline -9
+          test -f arch/arm64/boot/dts/qcom/sm7250.dtsi || { echo "::error::sm7250.dtsi 未生成，补丁全部失败"; exit 1; }
+          echo "----- 当前改动文件 -----"
+          git status --short | head -20
+          head -3 arch/arm64/boot/dts/qcom/sm7250.dtsi
 
       - name: 注入 K7 board dts
         run: |
           cd kernel
           cp ../dts/*.dts arch/arm64/boot/dts/qcom/
-          echo "dtb-$(CONFIG_ARCH_QCOM) += ${{ env.K7_DTB }}" >> arch/arm64/boot/dts/qcom/Makefile
-          tail -3 arch/arm64/boot/dts/qcom/Makefile
+          grep -q "${{ env.K7_DTB }}" arch/arm64/boot/dts/qcom/Makefile || \
+            echo "dtb-$(CONFIG_ARCH_QCOM) += ${{ env.K7_DTB }}" >> arch/arm64/boot/dts/qcom/Makefile
+          tail -2 arch/arm64/boot/dts/qcom/Makefile
 
       - name: 生成配置
         run: |
@@ -160,7 +165,7 @@ jobs:
           set -o pipefail
           make -k O=out ARCH=arm64 -j"$(nproc)" Image qcom/${{ env.K7_DTB }} 2>&1 | tee /tmp/build.log || true
           echo "========== ERRORS =========="
-          grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous|DTC.*ERROR|FATAL ERROR' /tmp/build.log | head -40 || true
+          grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous|ERROR|Warning \(' /tmp/build.log | head -40 || true
           echo "========== TAIL =========="
           tail -25 /tmp/build.log
           cp /tmp/build.log ./build.log
@@ -172,7 +177,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: kernel
-          key: mainline-k7-v2-${{ inputs.kernel_ref || 'master' }}
+          key: mainline-k7-v3-${{ inputs.kernel_ref || 'master' }}
 
       - name: 收集产物
         run: |
