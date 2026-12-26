@@ -1,11 +1,8 @@
 name: Build Mainline Linux Kernel (SM7250/K7)
 
-# 主线 Linux 内核云编 v5：
-#   v4 基础上：构建目录 O=../kout 移出源码树（解决 Cache save failed：整目录超 10GB），
-#   改用 ccache 缓存编译产物；并在 K7 board dts 中加入 USB0（dwc3 + HS/SS PHY）节点，
-#   让 initramfs 的 USB gadget（ACM 串口 + ECM 网卡）在真机上有控制器可用。
-#   v4：主线树 -> 解码 patchew SM7250 v18 mbox 逐个 git apply -> 注入 K7 dts -> Image + dtb
-#       -> Alpine minirootfs + initramfs/init -> mkbootimg header_v2 -> boot.img
+# 主线 Linux 内核云编 v6：
+#   v5 基础上：编译 fbkbd（帧缓冲虚拟键盘）并打进 initramfs；cmdline 加 console=tty1 + fbcon=rotate:1（横屏）。
+#   v5：构建目录 O=../kout 移出源码树 + ccache；K7 dts 加 USB0 / UFS 节点；init 带 probe 诊断。
 
 on:
   workflow_dispatch:
@@ -25,6 +22,8 @@ on:
       - 'k7-mainline.fragment'
       - 'dts/**'
       - 'initramfs/**'
+      - 'tools/**'
+      - 'scripts/**'
 
 permissions:
   contents: read
@@ -44,7 +43,7 @@ env:
   SM7250_MBOX_LORE: https://lore.kernel.org/all/20261206-sm7250-v18-0-954befb935bb@gmail.com/t.mbox.gz
   K7_DTB: sm7250-oppo-pclm50.dtb
   ALPINE_TAR: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz
-  K7_CMDLINE: "earlycon=msm_geni_serial,0x988000 console=ttyMSM0,115200n8 loglevel=8 ignore_loglevel keep_bootcon"
+  K7_CMDLINE: "earlycon=msm_geni_serial,0x988000 console=ttyMSM0,115200n8 console=tty1 fbcon=rotate:1 loglevel=8 ignore_loglevel keep_bootcon"
 
 jobs:
   build:
@@ -161,7 +160,7 @@ jobs:
           fi
           make O="$KOUT" ARCH=arm64 olddefconfig
           echo "========== KEY CONFIG =========="
-          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|LOCALVERSION=' "$KOUT/.config" || true
+          grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|CONFIG_DRM_MSM=|CONFIG_FRAMEBUFFER_CONSOLE=|CONFIG_VT=|CONFIG_INPUT_UINPUT=|LOCALVERSION=' "$KOUT/.config" || true
 
       - name: 编译 Image + K7 dtb
         run: |
@@ -177,13 +176,24 @@ jobs:
           ccache -s || true
           ls -l "$KOUT/arch/arm64/boot/Image" "$KOUT/arch/arm64/boot/dts/qcom/${{ env.K7_DTB }}" 2>&1 || true
 
-      - name: 制作最小 initramfs（Alpine minirootfs + init）
+      - name: 编译 fbkbd（帧缓冲虚拟键盘，aarch64 静态）
+        run: |
+          set -e
+          python3 scripts/gen_font.py kernel/lib/fonts/font_8x16.c tools/fbkbd/font8x16.h
+          aarch64-linux-gnu-gcc -O2 -static -Wall -Wextra -o fbkbd tools/fbkbd/fbkbd.c -I tools/fbkbd
+          aarch64-linux-gnu-strip fbkbd || true
+          file fbkbd || true
+          ls -l fbkbd
+
+      - name: 制作最小 initramfs（Alpine minirootfs + init + fbkbd）
         run: |
           set -e
           curl -fsSL -m 240 -o /tmp/alpine.tar.gz "$ALPINE_TAR"
           rm -rf /tmp/irfs && mkdir -p /tmp/irfs
           tar -xzf /tmp/alpine.tar.gz -C /tmp/irfs
           cp initramfs/init /tmp/irfs/init && chmod +x /tmp/irfs/init
+          mkdir -p /tmp/irfs/usr/bin
+          cp fbkbd /tmp/irfs/usr/bin/fbkbd && chmod +x /tmp/irfs/usr/bin/fbkbd
           rm -rf /tmp/irfs/var/cache/apk/*
           cd /tmp/irfs
           find . | cpio -o -H newc 2>/dev/null | gzip -9 > "$GITHUB_WORKSPACE/initramfs.cpio.gz"
@@ -230,6 +240,7 @@ jobs:
           cp "$KOUT/Module.symvers" art/ 2>/dev/null || true
           cp kernel/build.log art/ 2>/dev/null || true
           cp boot.img initramfs.cpio.gz art/ 2>/dev/null || true
+          cp fbkbd art/ 2>/dev/null || true
           ls -la art/
 
       - name: 上传 Artifacts
@@ -245,4 +256,4 @@ jobs:
           test -f art/Image || { echo "::error::IMAGE_MISSING"; exit 1; }
           test -f art/${{ env.K7_DTB }} || { echo "::error::DTB_MISSING"; exit 1; }
           test -f art/boot.img || { echo "::error::BOOTIMG_MISSING"; exit 1; }
-          echo "OK: Image + K7 dtb + boot.img 已产出"
+          echo "OK: Image + K7 dtb + boot.img + fbkbd 已产出"
