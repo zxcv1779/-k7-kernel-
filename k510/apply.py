@@ -63,6 +63,13 @@ def main():
          "obj-$(CONFIG_CHARGER_QCOM_SMBB)\t+= qcom_smbb.o\n",
          "obj-$(CONFIG_CHARGER_QCOM_SMBB)\t+= qcom_smbb.o\nobj-y\t\t\t\t+= qcom_smb5_k7.o\n")
 
+    # K7 Novatek NT36672C SPI touchscreen bring-up driver (always built-in)
+    open(os.path.join(root, "drivers/input/touchscreen/nt36672c_k7.c"), "w", encoding="utf-8").write(
+        open(os.path.join(FILES, "nt36672c_k7.c"), encoding="utf-8").read())
+    edit(root, "drivers/input/touchscreen/Makefile",
+         "obj-$(CONFIG_TOUCHSCREEN_ZINITIX)\t+= zinitix.o\n",
+         "obj-$(CONFIG_TOUCHSCREEN_ZINITIX)\t+= zinitix.o\nobj-y\t\t\t\t+= nt36672c_k7.o\n")
+
     os.makedirs(os.path.join(root, "include/dt-bindings/clock"), exist_ok=True)
     for dst, srcf in (
         ("include/dt-bindings/clock/qcom,sm7250-gcc.h", "qcom,sm7250-gcc.h"),

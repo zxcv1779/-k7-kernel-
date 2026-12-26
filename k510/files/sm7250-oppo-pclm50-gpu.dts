@@ -56,6 +56,35 @@
 };
 
 &tlmm {
+	qup_spi7_default: qup-spi7-default {
+		pins = "gpio6", "gpio7", "gpio8";
+		function = "qup11";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	qup_spi7_cs: qup-spi7-cs {
+		pins = "gpio9";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	touch_reset_default: touch-reset-default {
+		pins = "gpio4";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+		output-high;
+	};
+
+	touch_irq_default: touch-irq-default {
+		pins = "gpio5";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+	};
 	qup_uart2_default: qup-uart2-default {
 		pins = "gpio36", "gpio37";
 		function = "qup02";
@@ -229,4 +258,26 @@
 
 &gmu {
 	status = "okay";
+};
+
+/* Novatek NF_NT36672C touchscreen on qupv3_se7_spi (GPIO6/7/8 + GPIO9 CS) */
+&spi7 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_spi7_default>, <&qup_spi7_cs>;
+	cs-gpios = <&tlmm 9 GPIO_ACTIVE_LOW>;
+	num-cs = <1>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "novatek,nf_nt36672c";
+		reg = <0>;
+		spi-max-frequency = <12000000>;
+		reset-gpios = <&tlmm 4 GPIO_ACTIVE_LOW>;
+		interrupts-extended = <&tlmm 5 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_reset_default>, <&touch_irq_default>;
+		touchscreen-size-x = <1080>;
+		touchscreen-size-y = <2400>;
+		status = "okay";
+	};
 };
