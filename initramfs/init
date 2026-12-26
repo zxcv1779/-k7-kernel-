@@ -79,8 +79,10 @@ fi
 # 横屏旋转以 kernel cmdline 的 fbcon=rotate:1 为准，fbkbd 用同一个旋转角（默认 1）
 FBKBD_ROT=${FBKBD_ROT:-1}
 if [ -c /dev/fb0 ]; then
-  echo "fb0: $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null) bpp=$(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null) rot=$FBKBD_ROT"
+  echo "fb0: name=$(cat /sys/class/graphics/fb0/name 2>/dev/null) $(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null) bpp=$(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null) rot=$FBKBD_ROT"
   chvt 1 2>/dev/null || true
+  # 清屏并把光标移到左上角，避免 shell 提示符落在虚拟键盘下面
+  printf '\033[2J\033[H' > /dev/tty1 2>/dev/null || true
   setsid sh -c 'exec sh -i </dev/tty1 >/dev/tty1 2>&1' &
   echo "shell on /dev/tty1 (fbcon stream, rotate=$FBKBD_ROT)"
   if [ -x /usr/bin/fbkbd ]; then

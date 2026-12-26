@@ -12,6 +12,11 @@
  *     reset gpio8, vddio = PM8150L ldo1 1.8V, vdd = PM8150 ldo13 3.1V.
  *   - UFS / USB / display controller addresses are the SM7250/lito ones
  *     already validated on K7 by earlier UFS + USB gadget boot logs.
+ *
+ * NOTE (needs on-device confirmation once flashed):
+ *   - panel vci/poc regulator routing is guessed from the downstream
+ *     lito-sde-display supply table (vddio 1.8V + vdd 3.0V); adjust the
+ *     -supply phandles if the panel does not power up.
  */
 
 /dts-v1/;
@@ -185,7 +190,7 @@
 
 		vreg_l16a_3p0: ldo16 {
 			/* K7 OEM DTBO: panel vdd = &L16A, 3.0V */
-			regulator-name = "vreg_l16a_1p8";
+			regulator-name = "vreg_l16a_3p0";
 			regulator-min-microvolt = <0x2dc6c0>;
 			regulator-max-microvolt = <0x2dc6c0>;
 			regulator-initial-mode = <1>;
@@ -197,7 +202,7 @@
 		qcom,pmic-id = "c";
 
 		vreg_l1c_1p896: ldo1 {
-			/* panel/touch vddio: PM8150L ldoc1 (pldo_lv, 8mV step) */
+			/* panel vddio: PM8150L ldoc1 (pldo_lv, 8mV step) */
 			regulator-name = "vreg_l1c_1p896";
 			regulator-min-microvolt = <0x1b7740>;
 			regulator-max-microvolt = <0x1b7740>;
@@ -212,7 +217,7 @@
 		};
 
 		vreg_l3c_1p28: ldo3 {
-			/* PM8150L ldo3; unused on K7 panel (OEM supply table has only vddio+vdd) */
+			/* panel vout (AMS644 family, OnePlus Nord ref) */
 			regulator-name = "vreg_l3c_1p28";
 			regulator-min-microvolt = <0x138800>;
 			regulator-max-microvolt = <0x138800>;
@@ -271,6 +276,28 @@
 	status = "okay";
 };
 
+/*
+ * GPU（Adreno 620 / a620，SM7250）—— 显示 modeset 的前置依赖。
+ * sm7250-mainline 的 msm DRM fbdev 首次 modeset 要求 adreno_load_gpu()
+ * 已成功；sm7250.dtsi 里 gpu/gmu 默认 disabled，这里显式启用，
+ * 并配套 initramfs 里的 a650_gmu.bin / a650_sqe.fw / a620_zap.*。
+ */
+&gpucc {
+	status = "okay";
+};
+
+&gpu_smmu {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+};
+
+&gmu {
+	status = "okay";
+};
+
 &mdss {
 	status = "okay";
 };
@@ -307,7 +334,7 @@
 	status = "okay";
 };
 
-/* Goodix GT9886 touchscreen, confirmed by K7 dtbo and live dmesg */
+/* Goodix GT9886 touchscreen (OnePlus Nord / OPPO lito reference design) */
 &i2c7 {
 	clock-frequency = <400000>;
 	status = "okay";
