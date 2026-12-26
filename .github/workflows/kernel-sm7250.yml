@@ -167,6 +167,7 @@ jobs:
           if not os.path.exists('include/linux/pgtable.h'):
               io.open('include/linux/pgtable.h', 'w').write('#include <asm/pgtable.h>\n')
               print('pgtable.h shim created')
+          PY
           # run5 link fixes: merge .bss.rtic into main .bss + define failed-genksyms CRC as absolute 0
           python3 - <<'PY'
           import io, re
