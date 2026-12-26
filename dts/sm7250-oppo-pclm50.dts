@@ -1,123 +1,225 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * OPPO K7 (PCLM50, SM7250-AB / Snapdragon 765G) mainline device tree
+ *
+ * Based on the sm7250-mainline project (Xiaomi Redmi K30 5G "picasso", same
+ * SoC family) board dts, adapted to OPPO K7:
+ *   - panel: Samsung AMS641RW01 (s6e3fc2x01 DDIC), 1080x2340, driven by
+ *     mainline panel-samsung-s6e3fc2x01.
+ *   - UFS / USB / display controller addresses are the SM7250/lito ones
+ *     already validated on K7 by earlier UFS + USB gadget boot logs.
+ *
+ * NOTE (needs on-device confirmation once flashed):
+ *   - panel vci/poc regulator routing is guessed from the downstream
+ *     lito-sde-display supply table (vddio 1.8V + vdd 3.0V); adjust the
+ *     -supply phandles if the panel does not power up.
+ */
 
 /dts-v1/;
 
 #include "sm7250.dtsi"
-#include <dt-bindings/clock/qcom,sm7250-gcc.h>
-#include <dt-bindings/interrupt-controller/arm-gic.h>
-#include <dt-bindings/clock/qcom,rpmh.h>
-#include <dt-bindings/phy/phy-qcom-qmp.h>
 
 / {
 	model = "OPPO K7 (PCLM50)";
-	compatible = "oppo,pclm50", "qcom,sm7250";
-
-	aliases {
-		serial0 = &uart2;
-	};
+	compatible =
+		"oppo,pclm50",
+		"qcom,sm7250",
+		"qcom,lito-mtp",
+		"qcom,lito",
+		"qcom,mtp";
+	qcom,msm-id = <0x190 0x10000>;
+	qcom,board-id = <0 0>;
+	chassis-type = "handset";
 
 	chosen {
-		stdout-path = "serial0:115200n8";
-	};
-};
-
-&uart2 {
-	status = "okay";
-};
-
-/*
- * USB 0 (primary). Addresses / IRQs / clocks taken from the downstream OPPO
- * 4.19 device tree (lito-usb.dtsi, project 19015):
- *   ssusb wrapper: 0x0a600000 (reg 0x100000, mainline uses QSCRATCH 0x0a6f8800)
- *   dwc3 core:     0x0a600000 size 0xcd00, GIC_SPI 240
- *   HS femto phy:  0x88e3000 (size 0x400)
- *   QMP combo phy: 0x88e8000 (size 0x3000)
- */
-&{/} {
-	usb_1_hsphy: phy@88e3000 {
-		compatible = "qcom,usb-snps-hs-7nm-phy";
-		reg = <0 0x088e3000 0 0x400>;
-		status = "disabled";
-		#phy-cells = <0>;
-
-		clocks = <&rpmhcc RPMH_CXO_CLK>;
-		clock-names = "ref";
-
-		resets = <&gcc GCC_QUSB2PHY_PRIM_BCR>;
-	};
-
-	usb_1_qmpphy: phy@88e8000 {
-		compatible = "qcom,sm8250-qmp-usb3-dp-phy";
-		reg = <0 0x088e8000 0 0x3000>;
-		status = "disabled";
-
-		clocks = <&gcc GCC_USB3_PRIM_PHY_AUX_CLK>,
-			 <&rpmhcc RPMH_CXO_CLK>,
-			 <&gcc GCC_USB3_PRIM_PHY_COM_AUX_CLK>,
-			 <&gcc GCC_USB3_PRIM_PHY_PIPE_CLK>;
-		clock-names = "aux", "ref", "com_aux", "usb3_pipe";
-
-		resets = <&gcc GCC_USB3_DP_PHY_PRIM_BCR>,
-			 <&gcc GCC_USB3_PHY_PRIM_BCR>;
-		reset-names = "phy", "common";
-
-		#phy-cells = <1>;
-	};
-
-	usb_1: usb@a6f8800 {
-		compatible = "qcom,sm7250-dwc3", "qcom,snps-dwc3";
-		reg = <0 0x0a6f8800 0 0x400>;
-		status = "disabled";
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
-		dma-ranges;
+		stdout-path = "serial0:115200n8";
+		framebuffer0: framebuffer@a0000000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0xa0000000 0 0x9e3400>;
+			width = <0x438>;
+			height = <0x960>;
+			stride = <0x10e0>;
+			format = "a8r8g8b8";
+			status = "okay";
+		};
+	};
 
-		clocks = <&gcc GCC_CFG_NOC_USB3_PRIM_AXI_CLK>,
-			 <&gcc GCC_USB30_PRIM_MASTER_CLK>,
-			 <&gcc GCC_AGGRE_USB3_PRIM_AXI_CLK>,
-			 <&gcc GCC_USB30_PRIM_SLEEP_CLK>,
-			 <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>,
-			 <&gcc GCC_USB3_PRIM_CLKREF_CLK>;
-		clock-names = "cfg_noc", "core", "iface", "sleep",
-			      "mock_utmi", "xo";
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dfps_data_memory: memory@a2300000 {
+			reg = <0 0xa2300000 0 0x100000>;
+			no-map;
+		};
+		cont_splash_memory: memory@a0000000 {
+			reg = <0 0xa0000000 0 0x2300000>;
+			no-map;
+		};
+	};
 
-		assigned-clocks = <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>,
-				  <&gcc GCC_USB30_PRIM_MASTER_CLK>;
-		assigned-clock-rates = <19200000>, <200000000>;
+	aliases {
+		serial0 = "/soc@0/geniqup@8c0000/serial@888000";
+		serial1 = "/soc@0/geniqup@8c0000/serial@894000";
+	};
+};
 
-		interrupts-extended = <&intc GIC_SPI 144 IRQ_TYPE_LEVEL_HIGH>,
-				      <&pdc 14 IRQ_TYPE_LEVEL_HIGH>,
-				      <&pdc 15 IRQ_TYPE_LEVEL_HIGH>,
-				      <&pdc 9 IRQ_TYPE_LEVEL_HIGH>;
-		interrupt-names = "pwr_event", "dp_hs_phy_irq",
-				  "dm_hs_phy_irq", "ss_phy_irq";
+&tlmm {
+	qup_uart2_default: qup-uart2-default {
+		pins = "gpio36", "gpio37";
+		function = "qup02";
+		drive-strength = <2>;
+		bias-disable;
+	};
+	ufs_dev_reset_assert: ufs-dev-reset-assert {
+		pins = "ufs_reset";
+		drive-strength = <8>;
+		bias-pull-down;
+		output-low;
+	};
+	ufs_dev_reset_deassert: ufs-dev-reset-deassert {
+		pins = "ufs_reset";
+		drive-strength = <8>;
+		bias-pull-down;
+		output-high;
+	};
+};
 
-		power-domains = <&gcc USB30_PRIM_GDSC>;
-		wakeup-source;
+&apps_rsc {
+	pm8150_regulators: regulators-0 {
+		compatible = "qcom,pm8150-rpmh-regulators";
+		qcom,pmic-id = "a";
 
-		resets = <&gcc GCC_USB30_PRIM_BCR>;
+		vreg_s4a_1p8: smps4 {
+			regulator-name = "vreg_s4a_1p8";
+			regulator-min-microvolt = <0x1b7740>;
+			regulator-max-microvolt = <0x1b7740>;
+			regulator-initial-mode = <3>;
+		};
 
-		usb_1_dwc3: usb@a600000 {
-			compatible = "snps,dwc3";
-			reg = <0 0x0a600000 0 0xcd00>;
-			interrupts = <GIC_SPI 240 IRQ_TYPE_LEVEL_HIGH>;
-			dr_mode = "peripheral";
-			snps,dis_u2_susphy_quirk;
-			snps,dis_enblslpm_quirk;
-			snps,dis-u1-entry-quirk;
-			snps,dis-u2-entry-quirk;
-			phys = <&usb_1_hsphy>, <&usb_1_qmpphy QMP_USB43DP_USB3_PHY>;
-			phy-names = "usb2-phy", "usb3-phy";
+		vreg_s5a_1p9: smps5 {
+			regulator-name = "vreg_s5a_1p9";
+			regulator-min-microvolt = <0x1d0d80>;
+			regulator-max-microvolt = <0x1f20c0>;
+			regulator-initial-mode = <3>;
+		};
+
+		vreg_l1a_0p75: ldo1 {
+			regulator-name = "vreg_l1a_0p75";
+			regulator-min-microvolt = <0xb7980>;
+			regulator-max-microvolt = <0xb7980>;
+			regulator-initial-mode = <1>;
+		};
+
+		vreg_l2a_3p0: ldo2 {
+			/* USB HS PHY vdda33 + panel vci (downstream: 3.0V) */
+			regulator-name = "vreg_l2a_3p0";
+			regulator-min-microvolt = <0x2dc6c0>;
+			regulator-max-microvolt = <0x2dc6c0>;
+			regulator-initial-mode = <1>;
+		};
+
+		vreg_l5a_0p875: ldo5 {
+			regulator-name = "vreg_l5a_0p875";
+			regulator-min-microvolt = <0xd6d80>;
+			regulator-max-microvolt = <0xd6d80>;
+			regulator-initial-mode = <3>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <3>;
+		};
+
+		vreg_l7a_1p8: ldo7 {
+			/* panel poc (1.8V) */
+			regulator-name = "vreg_l7a_1p8";
+			regulator-min-microvolt = <0x1b7740>;
+			regulator-max-microvolt = <0x1b7740>;
+			regulator-initial-mode = <1>;
+		};
+
+		vreg_l9a_1p2: ldo9 {
+			regulator-name = "vreg_l9a_1p2";
+			regulator-min-microvolt = <0x124f80>;
+			regulator-max-microvolt = <0x124f80>;
+			regulator-initial-mode = <3>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <3>;
+		};
+
+		vreg_l12a_1p8: ldo12 {
+			regulator-name = "vreg_l12a_1p8";
+			regulator-min-microvolt = <0x1b7740>;
+			regulator-max-microvolt = <0x1b7740>;
+			regulator-initial-mode = <1>;
+		};
+	};
+
+	pm8150l_regulators: regulators-1 {
+		compatible = "qcom,pm8150l-rpmh-regulators";
+		qcom,pmic-id = "c";
+
+		vreg_l1c_1p896: ldo1 {
+			/* panel vddio: PM8150L ldoc1 (pldo_lv, 8mV step) */
+			regulator-name = "vreg_l1c_1p896";
+			regulator-min-microvolt = <0x1b7740>;
+			regulator-max-microvolt = <0x1b7740>;
+			regulator-initial-mode = <3>;
+		};
+
+		vreg_l2c_1p1: ldo2 {
+			regulator-name = "vreg_l2c_1p1";
+			regulator-min-microvolt = <0x1174c0>;
+			regulator-max-microvolt = <0x1174c0>;
+			regulator-initial-mode = <1>;
+		};
+
+		vreg_l3c_1p2: ldo3 {
+			regulator-name = "vreg_l3c_1p2";
+			regulator-min-microvolt = <0x124f80>;
+			regulator-max-microvolt = <0x124f80>;
+			regulator-initial-mode = <1>;
+		};
+
+		vreg_l7c_2p95: ldo7 {
+			regulator-name = "vreg_l7c_2p95";
+			regulator-min-microvolt = <0x2d0370>;
+			regulator-max-microvolt = <0x2d2a80>;
+			regulator-initial-mode = <3>;
+			regulator-allow-set-load;
+			regulator-allowed-modes = <3>;
+		};
+
+		vreg_bob: bob {
+			regulator-name = "vreg_bob";
+			regulator-min-microvolt = <0x2de600>;
+			regulator-max-microvolt = <0x3c6cc0>;
+			regulator-initial-mode = <3>;
 		};
 	};
 };
 
-&usb_1_hsphy {
+&uart2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&qup_uart2_default>;
 	status = "okay";
 };
 
-&usb_1_qmpphy {
+&ufshc {
+	pinctrl-names = "dev-reset-assert", "dev-reset-deassert";
+	pinctrl-0 = <&ufs_dev_reset_assert>;
+	pinctrl-1 = <&ufs_dev_reset_deassert>;
+	vcc-supply = <&vreg_l7c_2p95>;
+	vcc-max-microamp = <800000>;
+	vccq2-supply = <&vreg_s4a_1p8>;
+	vccq2-max-microamp = <800000>;
+	status = "okay";
+};
+
+&ufs_mem_phy {
+	vdda-phy-supply = <&vreg_l5a_0p875>;
+	vdda-pll-supply = <&vreg_l9a_1p2>;
 	status = "okay";
 };
 
@@ -125,65 +227,41 @@
 	status = "okay";
 };
 
-/*
- * UFS (ufshc_mem) -- addresses / interrupts / clocks from downstream OPPO
- * 4.19 device tree (lito.dtsi): ufshc@1d84000 (GIC_SPI 265), ufsphy@1d87000.
- * Host uses the mainline "qcom,sm8250-ufshc" compatible (same UFS 3.x IP
- * generation as kona); PHY uses "qcom,sm8250-qmp-ufs-phy".
- */
-&{/} {
-	ufs_mem_hc: ufshc@1d84000 {
-		compatible = "qcom,sm8250-ufshc", "qcom,ufshc", "jedec,ufs-2.0";
-		reg = <0 0x01d84000 0 0x3000>;
-		interrupts = <GIC_SPI 265 IRQ_TYPE_LEVEL_HIGH>;
-		phys = <&ufs_mem_phy>;
-		phy-names = "ufsphy";
-		lanes-per-direction = <2>;
-		#reset-cells = <1>;
-		resets = <&gcc GCC_UFS_PHY_BCR>;
-		reset-names = "rst";
-		power-domains = <&gcc UFS_PHY_GDSC>;
+&qusb_1_phy {
+	vdda-pll-supply = <&vreg_l5a_0p875>;
+	vdda33-supply = <&vreg_l2a_3p0>;
+	vdda18-supply = <&vreg_l12a_1p8>;
+	status = "okay";
+};
 
-		clock-names = "core_clk", "bus_aggr_clk", "iface_clk",
-			      "core_clk_unipro", "core_clk_ice", "ref_clk",
-			      "tx_lane0_sync_clk", "rx_lane0_sync_clk",
-			      "rx_lane1_sync_clk";
-		clocks = <&gcc GCC_UFS_PHY_AXI_CLK>,
-			 <&gcc GCC_AGGRE_UFS_PHY_AXI_CLK>,
-			 <&gcc GCC_UFS_PHY_AHB_CLK>,
-			 <&gcc GCC_UFS_PHY_UNIPRO_CORE_CLK>,
-			 <&gcc GCC_UFS_PHY_ICE_CORE_CLK>,
-			 <&rpmhcc RPMH_CXO_CLK>,
-			 <&gcc GCC_UFS_PHY_TX_SYMBOL_0_CLK>,
-			 <&gcc GCC_UFS_PHY_RX_SYMBOL_0_CLK>,
-			 <&gcc GCC_UFS_PHY_RX_SYMBOL_1_CLK>;
-		freq-table-hz = <50000000 200000000>,
-				<0 0>,
-				<0 0>,
-				<37500000 150000000>,
-				<75000000 300000000>,
-				<0 0>,
-				<0 0>,
-				<0 0>,
-				<0 0>;
+&mdss {
+	status = "okay";
+};
 
-		status = "okay";
+&mdp {
+	status = "okay";
+};
+
+&dsi0 {
+	vdda-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+
+	panel: panel@0 {
+		compatible = "samsung,s6e3fc2x01-ams641rw";
+		reg = <0>;
+		reset-gpios = <&pm8150l_gpios 3 1>;
+		vddio-supply = <&vreg_l1c_1p896>;
+		vci-supply = <&vreg_l2a_3p0>;
+		poc-supply = <&vreg_l7a_1p8>;
+		port {
+			panel_in_dsi0: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
 	};
+};
 
-	ufs_mem_phy: phy@1d87000 {
-		compatible = "qcom,sm8250-qmp-ufs-phy";
-		reg = <0 0x01d87000 0 0x1000>;
-
-		clocks = <&rpmhcc RPMH_CXO_CLK>,
-			 <&gcc GCC_UFS_PHY_PHY_AUX_CLK>;
-		clock-names = "ref", "ref_aux";
-
-		resets = <&ufs_mem_hc 0>;
-		reset-names = "ufsphy";
-
-		power-domains = <&gcc UFS_PHY_GDSC>;
-
-		#phy-cells = <0>;
-		status = "okay";
-	};
+&dsi0_phy {
+	vdds-supply = <&vreg_l5a_0p875>;
+	status = "okay";
 };
