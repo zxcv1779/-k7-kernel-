@@ -3,6 +3,10 @@
 /dts-v1/;
 
 #include "sm7250.dtsi"
+#include <dt-bindings/clock/qcom,sm7250-gcc.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/phy/phy-qcom-qmp.h>
 
 / {
 	model = "OPPO K7 (PCLM50)";
@@ -18,5 +22,105 @@
 };
 
 &uart2 {
+	status = "okay";
+};
+
+/*
+ * USB 0 (primary). Addresses / IRQs / clocks taken from the downstream OPPO
+ * 4.19 device tree (lito-usb.dtsi, project 19015):
+ *   ssusb wrapper: 0x0a600000 (reg 0x100000, mainline uses QSCRATCH 0x0a6f8800)
+ *   dwc3 core:     0x0a600000 size 0xcd00, GIC_SPI 240
+ *   HS femto phy:  0x88e3000 (size 0x400)
+ *   QMP combo phy: 0x88e8000 (size 0x3000)
+ */
+&{/} {
+	usb_1_hsphy: phy@88e3000 {
+		compatible = "qcom,usb-snps-hs-7nm-phy";
+		reg = <0 0x088e3000 0 0x400>;
+		status = "disabled";
+		#phy-cells = <0>;
+
+		clocks = <&rpmhcc RPMH_CXO_CLK>;
+		clock-names = "ref";
+
+		resets = <&gcc GCC_QUSB2PHY_PRIM_BCR>;
+	};
+
+	usb_1_qmpphy: phy@88e8000 {
+		compatible = "qcom,sm8250-qmp-usb3-dp-phy";
+		reg = <0 0x088e8000 0 0x3000>;
+		status = "disabled";
+
+		clocks = <&gcc GCC_USB3_PRIM_PHY_AUX_CLK>,
+			 <&rpmhcc RPMH_CXO_CLK>,
+			 <&gcc GCC_USB3_PRIM_PHY_COM_AUX_CLK>,
+			 <&gcc GCC_USB3_PRIM_PHY_PIPE_CLK>;
+		clock-names = "aux", "ref", "com_aux", "usb3_pipe";
+
+		resets = <&gcc GCC_USB3_DP_PHY_PRIM_BCR>,
+			 <&gcc GCC_USB3_PHY_PRIM_BCR>;
+		reset-names = "phy", "common";
+
+		#phy-cells = <1>;
+	};
+
+	usb_1: usb@a6f8800 {
+		compatible = "qcom,sm7250-dwc3", "qcom,snps-dwc3";
+		reg = <0 0x0a6f8800 0 0x400>;
+		status = "disabled";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		dma-ranges;
+
+		clocks = <&gcc GCC_CFG_NOC_USB3_PRIM_AXI_CLK>,
+			 <&gcc GCC_USB30_PRIM_MASTER_CLK>,
+			 <&gcc GCC_AGGRE_USB3_PRIM_AXI_CLK>,
+			 <&gcc GCC_USB30_PRIM_SLEEP_CLK>,
+			 <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>,
+			 <&gcc GCC_USB3_PRIM_CLKREF_CLK>;
+		clock-names = "cfg_noc", "core", "iface", "sleep",
+			      "mock_utmi", "xo";
+
+		assigned-clocks = <&gcc GCC_USB30_PRIM_MOCK_UTMI_CLK>,
+				  <&gcc GCC_USB30_PRIM_MASTER_CLK>;
+		assigned-clock-rates = <19200000>, <200000000>;
+
+		interrupts-extended = <&intc GIC_SPI 144 IRQ_TYPE_LEVEL_HIGH>,
+				      <&pdc 14 IRQ_TYPE_LEVEL_HIGH>,
+				      <&pdc 15 IRQ_TYPE_LEVEL_HIGH>,
+				      <&pdc 9 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "pwr_event", "dp_hs_phy_irq",
+				  "dm_hs_phy_irq", "ss_phy_irq";
+
+		power-domains = <&gcc USB30_PRIM_GDSC>;
+		wakeup-source;
+
+		resets = <&gcc GCC_USB30_PRIM_BCR>;
+
+		usb_1_dwc3: usb@a600000 {
+			compatible = "snps,dwc3";
+			reg = <0 0x0a600000 0 0xcd00>;
+			interrupts = <GIC_SPI 240 IRQ_TYPE_LEVEL_HIGH>;
+			dr_mode = "peripheral";
+			snps,dis_u2_susphy_quirk;
+			snps,dis_enblslpm_quirk;
+			snps,dis-u1-entry-quirk;
+			snps,dis-u2-entry-quirk;
+			phys = <&usb_1_hsphy>, <&usb_1_qmpphy QMP_USB43DP_USB3_PHY>;
+			phy-names = "usb2-phy", "usb3-phy";
+		};
+	};
+};
+
+&usb_1_hsphy {
+	status = "okay";
+};
+
+&usb_1_qmpphy {
+	status = "okay";
+};
+
+&usb_1 {
 	status = "okay";
 };
