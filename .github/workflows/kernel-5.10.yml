@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: k7-linux-5-10
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   ARCH: arm64
@@ -28,7 +28,7 @@ env:
   KOUT: ${{ github.workspace }}/kout
   K510_VER: ${{ inputs.kernel_ver || '5.10.276' }}
   K7_DTB: sm7250-oppo-pclm50.dtb
-  ALPINE_TAR: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz
+  ALPINE_TAR: https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/alpine-minirootfs-3.25.1-aarch64.tar.gz
   K7_CMDLINE: "earlycon=qcom_geni,0x888000 console=ttyMSM0,115200n8 console=tty1 fbcon=rotate:1 loglevel=8 ignore_loglevel keep_bootcon clk_ignore_unused pd_ignore_unused regulator_ignore_unused"
 
 jobs:
