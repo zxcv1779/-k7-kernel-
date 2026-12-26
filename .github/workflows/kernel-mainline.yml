@@ -1,0 +1,149 @@
+name: Build Mainline Linux Kernel (SM7250/K7)
+
+# 主线 Linux 内核云编：拉主线树 -> aarch64 交叉编译 Image/dtb -> 上传 Artifacts
+# 现状：主线尚未合入 K7(PCLM50) 设备树，本流程先保证主线 Image 能编出来；
+#       后续把 sm7250 补丁系列放到 patches/mainline/，K7 配置项写到 k7-mainline.fragment。
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: '主线内核 ref（branch/tag）'
+        default: 'master'
+        required: true
+      defconfig:
+        description: '内核配置名'
+        default: 'defconfig'
+        required: true
+  push:
+    paths:
+      - '.github/workflows/kernel-mainline.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mainline-k7
+  cancel-in-progress: true
+
+env:
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+
+    steps:
+      - name: 检出本仓库（本地补丁/配置片段）
+        uses: actions/checkout@v4
+
+      - name: 安装依赖
+        run: |
+          sudo apt-get update -qq -o Acquire::Retries=2
+          sudo apt-get install -y -qq --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
+            device-tree-compiler python3 rsync lz4 zstd
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: 恢复编译产物缓存
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: kernel/out
+          key: mainline-k7-${{ inputs.kernel_ref || 'master' }}
+          restore-keys: |
+            mainline-k7-
+
+      - name: 拉取主线内核
+        run: |
+          REF="${{ inputs.kernel_ref || 'master' }}"
+          mkdir -p kernel
+          if [ ! -d kernel/.git ]; then
+            git clone --depth 1 --single-branch --branch "$REF" \
+              https://github.com/torvalds/linux.git kernel \
+              || git clone --depth 1 --single-branch --branch "$REF" \
+                https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git kernel
+          fi
+          cd kernel
+          git fetch --depth 1 origin "$REF" || true
+          git checkout -f "$REF"
+          echo "KERNEL_HEAD=$(git rev-parse --short HEAD)"
+          df -h .
+
+      - name: 应用本地补丁（如有）
+        run: |
+          if [ -d patches/mainline ]; then
+            cd kernel
+            for p in ../patches/mainline/*.patch; do
+              [ -f "$p" ] || continue
+              echo "应用 $p"
+              git apply --whitespace=fix "$p" || exit 1
+            done
+          else
+            echo "暂无本地补丁（patches/mainline/ 不存在）"
+          fi
+
+      - name: 生成配置
+        run: |
+          cd kernel
+          DEFCONFIG="${{ inputs.defconfig || 'defconfig' }}"
+          make O=out ARCH=arm64 "$DEFCONFIG"
+          if [ -f ../k7-mainline.fragment ]; then
+            echo "--- 应用 K7 配置片段 ---"
+            mapfile -t CFG < <(grep -vE '^\s*(#|$)' ../k7-mainline.fragment)
+            for c in "${CFG[@]}"; do
+              scripts/config --file out/.config --enable "$c"
+            done
+          fi
+          make O=out ARCH=arm64 olddefconfig
+          echo "========== KEY CONFIG =========="
+          grep -E 'CONFIG_ARM64=|CONFIG_OF=|CONFIG_LOCALVERSION=' out/.config || true
+
+      - name: 编译 Image + dtbs
+        run: |
+          cd kernel
+          export LC_ALL=C LANG=C
+          set -o pipefail
+          make -k O=out ARCH=arm64 -j"$(nproc)" Image 2>&1 | tee /tmp/build.log || true
+          # dtbs 不作硬失败：主线目前尚无 K7 设备树
+          make -k O=out ARCH=arm64 -j"$(nproc)" dtbs 2>&1 | tee -a /tmp/build.log || true
+          echo "========== ERRORS =========="
+          grep -nE 'error:|Error [12]|undefined reference|No rule to make target|dangerous' /tmp/build.log | head -40 || true
+          echo "========== TAIL =========="
+          tail -25 /tmp/build.log
+          cp /tmp/build.log ./build.log
+          ls -l out/arch/arm64/boot/ 2>/dev/null || true
+
+      - name: 保存编译缓存（失败也存）
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: kernel/out
+          key: mainline-k7-${{ inputs.kernel_ref || 'master' }}
+
+      - name: 收集产物
+        run: |
+          mkdir -p art
+          cp kernel/out/arch/arm64/boot/Image art/ 2>/dev/null || true
+          cp kernel/out/.config art/config.txt 2>/dev/null || true
+          cp kernel/out/System.map art/ 2>/dev/null || true
+          cp kernel/out/Module.symvers art/ 2>/dev/null || true
+          cp kernel/build.log art/ 2>/dev/null || true
+          find kernel/out/arch/arm64/boot/dts -name '*.dtb' -exec cp {} art/ \; 2>/dev/null || true
+          ls -la art/
+
+      - name: 上传 Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k7-mainline-${{ inputs.kernel_ref || 'master' }}
+          path: art/
+          if-no-files-found: warn
+
+      - name: Image 缺失判定
+        run: |
+          test -f art/Image || { echo "IMAGE_MISSING: 未产出 Image"; exit 1; }
