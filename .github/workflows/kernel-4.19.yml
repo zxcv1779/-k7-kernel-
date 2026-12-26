@@ -330,16 +330,24 @@ jobs:
           PYEOF
           sed -n '/OPPO_RENAME_GPT/,+26p' block/partitions/efi.c
 
-      - name: Graft fs/erofs 0padding from LineageOS sm8250 4.19
+      - name: Graft fs/erofs 0padding + modern lib/lz4 from LineageOS sm8250 4.19
         run: |
           rm -rf /tmp/loserofs
           git clone --depth 1 --filter=blob:none --sparse -b lineage-20 https://github.com/LineageOS/android_kernel_xiaomi_sm8250 /tmp/loserofs
-          cd /tmp/loserofs && git sparse-checkout set fs/erofs && cd /tmp
+          cd /tmp/loserofs && git sparse-checkout set fs/erofs lib/lz4 && cd /tmp
           ls /tmp/loserofs/fs/erofs | tr '\n' ' '
           cd $GITHUB_WORKSPACE/k419
           rm -rf drivers/staging/erofs
           mkdir -p fs/erofs
           cp -a /tmp/loserofs/fs/erofs/. fs/erofs/
+          # lz4 1.9.x backport: 老 1.8.3 的 safe_partial 只能停在 match 边界(返回偏短)、
+          # strict safe 不容忍 0padding 尾部零 -> 新 erofs 必须配新 lz4
+          rm -rf lib/lz4
+          mkdir -p lib/lz4
+          cp -a /tmp/loserofs/lib/lz4/. lib/lz4/
+          echo "--- patched lib/lz4 ---"
+          ls -l lib/lz4
+          grep -c "decode_full_block" lib/lz4/lz4_decompress.c
           mkdir -p include/trace/events
           curl -sSL -o include/trace/events/erofs.h https://raw.githubusercontent.com/LineageOS/android_kernel_xiaomi_sm8250/lineage-20/include/trace/events/erofs.h
           ls -l include/trace/events/erofs.h
@@ -393,6 +401,8 @@ jobs:
           if 'fs/erofs/Kconfig' not in k: bad.append('KCONFIG_PATCH_FAILED')
           if '+= erofs/' not in m: bad.append('FSDIR_PATCH_FAILED')
           if not os.path.exists('include/trace/events/erofs.h'): bad.append('TRACE_HDR_MISSING')
+          lz = io.open('lib/lz4/lz4_decompress.c', encoding='utf-8', errors='surrogateescape').read()
+          if 'decode_full_block' not in lz: bad.append('LZ4_NOT_REPLACED')
           if bad:
               print(' '.join(bad))
               sys.exit(1)
