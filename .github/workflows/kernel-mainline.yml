@@ -114,8 +114,10 @@ jobs:
           cd kernel
           shopt -s nullglob
           for p in ../patches/mainline/*.patch; do
-            if git apply --whitespace=nowarn "$p" 2>/dev/null; then echo "applied(repo) $p"; else echo "SKIP(repo) $p"; fi
+            if git apply --whitespace=nowarn "$p"; then echo "applied(repo) $p"; else echo "FAILED(repo) $p"; exit 1; fi
           done
+          # 必须确认 a650 SQE v0x93 补丁已生效（ROM a650_sqe.fw 是 0x93）
+          grep -q 'K7 bring-up: OPPO PCLM50 stock ROM ships a650_sqe.fw' drivers/gpu/drm/msm/adreno/a6xx_gpu.c || { echo "::error::a650 SQE v93 patch missing"; exit 1; }
           # Goodix GT9886 touchscreen driver (OnePlus Nord, same SM7250 reference design)
           if curl -fsSL -o /tmp/avicii-touch.patch https://raw.githubusercontent.com/lazybrar/avicii-mainline/main/patches/10-touch.patch; then
             if git apply --whitespace=nowarn /tmp/avicii-touch.patch; then echo "applied(avicii) touch patch"; else echo "WARN: avicii touch patch failed to apply"; fi
@@ -198,13 +200,29 @@ jobs:
           rm -rf /tmp/irfs && mkdir -p /tmp/irfs
           tar -xzf /tmp/alpine.tar.gz -C /tmp/irfs
           cp initramfs/init /tmp/irfs/init && chmod +x /tmp/irfs/init
-          mkdir -p /tmp/irfs/usr/bin
+          mkdir -p /tmp/irfs/usr/bin /tmp/k7-gpu-fw
           cp fbkbd /tmp/irfs/usr/bin/fbkbd && chmod +x /tmp/irfs/usr/bin/fbkbd
+          # GPU 固件（从 K7 原厂 vendor 提取）：a650_gmu.bin/a650_sqe.fw/a620_zap.*
+          # 以压缩 tar.gz 的 base64 文本入库（见 firmware/k7-gpu-fw.tar.gz.b64）
+          mkdir -p /tmp/irfs/lib/firmware/qcom
+          if [ -f firmware/k7-gpu-fw.tar.gz.b64 ]; then
+            base64 -d firmware/k7-gpu-fw.tar.gz.b64 > /tmp/k7-gpu-fw.tar.gz
+            echo "3a0155b2baaa556c28b0f1f40eda96f8f581db477ccc7db083732f5442b8ef0d  /tmp/k7-gpu-fw.tar.gz" | sha256sum -c -
+            tar -xzf /tmp/k7-gpu-fw.tar.gz -C /tmp/k7-gpu-fw
+            cp /tmp/k7-gpu-fw/* /tmp/irfs/lib/firmware/qcom/
+            cp /tmp/irfs/lib/firmware/qcom/* /tmp/irfs/lib/firmware/
+            echo "--- packed GPU firmware ---"; ls -l /tmp/irfs/lib/firmware/qcom/
+            for f in a650_gmu.bin a650_sqe.fw a620_zap.mdt a620_zap.b00 a620_zap.b01 a620_zap.b02; do
+              test -s "/tmp/irfs/lib/firmware/qcom/$f" || { echo "::error::missing firmware $f"; exit 1; }
+              test -s "/tmp/irfs/lib/firmware/$f" || { echo "::error::missing /lib/firmware/$f"; exit 1; }
+            done
+          else
+            echo "WARN: firmware/k7-gpu-fw.tar.gz.b64 absent; GPU firmware not packed"
+          fi
+          # 兼容 firmware/ 下直接放的明文固件
           if [ -d firmware ]; then
-            mkdir -p /tmp/irfs/lib/firmware/qcom
-            find firmware -maxdepth 2 -type f ! -name 'README.md' -exec cp {} /tmp/irfs/lib/firmware/qcom/ \;
+            find firmware -maxdepth 2 -type f ! -name 'README.md' ! -name '*.b64' -exec cp {} /tmp/irfs/lib/firmware/qcom/ \;
             cp /tmp/irfs/lib/firmware/qcom/* /tmp/irfs/lib/firmware/ 2>/dev/null || true
-            echo "--- packed firmware ---"; ls -l /tmp/irfs/lib/firmware/qcom/ || true
           fi
           rm -rf /tmp/irfs/var/cache/apk/*
           cd /tmp/irfs

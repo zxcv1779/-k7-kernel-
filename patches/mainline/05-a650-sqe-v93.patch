@@ -1,0 +1,25 @@
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -1067,14 +1067,20 @@
+ 			"a630 SQE ucode is too old. Have version %x need at least %x\n",
+ 			buf[0] & 0xfff, 0x190);
+ 	} else if (!strcmp(sqe_name, "a650_sqe.fw")) {
+-		if ((buf[0] & 0xfff) >= 0x095) {
++		/* K7 bring-up: OPPO PCLM50 stock ROM ships a650_sqe.fw v2.1.8
++		 * whose SQE ucode version is 0x093; it is the matching microcode
++		 * for the ROM's a650_gmu.bin v2.1.8.  Upstream requires 0x095 for
++		 * security fixes that only exist in newer linux-firmware SQE;
++		 * allow the stock v0x093 pair while we bring the GPU up.
++		 */
++		if ((buf[0] & 0xfff) >= 0x093) {
+ 			ret = true;
+ 			goto out;
+ 		}
+ 
+ 		DRM_DEV_ERROR(&gpu->pdev->dev,
+ 			"a650 SQE ucode is too old. Have version %x need at least %x\n",
+-			buf[0] & 0xfff, 0x095);
++			buf[0] & 0xfff, 0x093);
+ 	} else if (!strcmp(sqe_name, "a660_sqe.fw")) {
+ 		ret = true;
+ 	} else {
