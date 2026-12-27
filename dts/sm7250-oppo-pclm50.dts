@@ -64,6 +64,15 @@
 			reg = <0 0xa0000000 0 0x2300000>;
 			no-map;
 		};
+		ramoops: ramoops@b7e00000 {
+			compatible = "ramoops";
+			reg = <0 0xb7e00000 0 0x400000>;
+			record-size = <0x40000>;
+			console-size = <0x40000>;
+			ftrace-size = <0x40000>;
+			pmsg-size = <0x200000>;
+			ecc-size = <0>;
+		};
 	};
 
 	aliases {
@@ -325,84 +334,4 @@
 	status = "okay";
 };
 
-/*
- * GPU（Adreno 620 / a620，SM7250）—— 显示 modeset 的前置依赖。
- * sm7250-mainline 的 msm DRM fbdev 首次 modeset 要求 adreno_load_gpu()
- * 已成功；sm7250.dtsi 里 gpu/gmu 默认 disabled，这里显式启用，
- * 并配套 initramfs 里的 a650_gmu.bin / a650_sqe.fw / a620_zap.*。
- */
-&gpucc {
-	status = "okay";
-};
 
-&gpu_smmu {
-	status = "okay";
-};
-
-&gpu {
-	status = "okay";
-};
-
-&gmu {
-	status = "okay";
-};
-
-&mdss {
-	status = "okay";
-};
-
-&mdp {
-	status = "okay";
-};
-
-&dsi0 {
-	vdda-supply = <&vreg_l9a_1p2>;
-	status = "okay";
-
-	panel: panel@0 {
-		/* Real OPPO K7 panel from retail firmware dtbo and device dmesg:
-		 * Samsung AMS644VA04, 1080x2400, 60Hz burst video mode, 4 lanes,
-		 * RGB888 (non-DSC).  OEM power rails: vddio = PM8150L ldo1 1.8V,
-		 * vdd = PM8150 ldo16 3.0V; reset = PM8150L gpio3 (active low).
-		 */
-		compatible = "samsung,ams644va04";
-		reg = <0>;
-		reset-gpios = <&pm8150l_gpios 3 GPIO_ACTIVE_LOW>;
-		vddio-supply = <&vreg_l1c_1p896>;
-		vdd-supply = <&vreg_l16a_3p0>;
-		port {
-			panel_in_dsi0: endpoint {
-				remote-endpoint = <&dsi0_out>;
-			};
-		};
-	};
-};
-
-&dsi0_phy {
-	vdds-supply = <&vreg_l5a_0p875>;
-	status = "okay";
-};
-
-/* Goodix GT9886 touchscreen (OnePlus Nord / OPPO lito reference design) */
-&i2c7 {
-	clock-frequency = <400000>;
-	status = "okay";
-
-	touchscreen@5d {
-		compatible = "goodix,gt9886";
-		reg = <0x5d>;
-
-		interrupt-parent = <&tlmm>;
-		interrupts = <9 IRQ_TYPE_EDGE_FALLING>;
-		reset-gpios = <&tlmm 8 GPIO_ACTIVE_LOW>;
-
-		vdd-supply = <&vreg_l13a_3p1>;
-		vddio-supply = <&vreg_l1c_1p896>;
-
-		pinctrl-names = "default";
-		pinctrl-0 = <&ts_int_default>, <&ts_reset_default>;
-
-		touchscreen-size-x = <1080>;
-		touchscreen-size-y = <2400>;
-	};
-};
