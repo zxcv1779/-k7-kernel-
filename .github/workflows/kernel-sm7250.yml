@@ -13,18 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variant: sm7250-sukisu
-            sukisu: "1"
-            susfs: ""
-            kpm: ""
           - variant: sm7250-sukisu-full
             sukisu: "1"
             susfs: "1"
             kpm: "1"
-          - variant: sm7250-plain
-            sukisu: ""
-            susfs: ""
-            kpm: ""
 
     env:
       CCVAL: clang-12 --target=aarch64-linux-gnu -B/opt/xtools/
@@ -74,51 +66,21 @@ jobs:
           find -L . -type l 2>/dev/null | grep -v Documentation | head -20 || true
           ls techpack
 
-      - name: Integrate SukiSU builtin (4.19 non-GKI)
+      - name: Integrate SukiSU-Nova builtin-next (4.19 non-GKI, Forgejo 2026-12-17)
         if: matrix.sukisu == '1'
         run: |
           cd kernel/msm-4.19
-          rm -rf SukiSU
-          git init -q SukiSU
-          git -C SukiSU remote add origin https://github.com/SukiSU-Nova/SukiSU-Nova.git
-          if git -C SukiSU fetch -q --depth 1 origin 4bec532dd447e2852aa8932afa768255350c103a; then
-            echo "Pinned SukiSU commit 4bec532dd447e2852aa8932afa768255350c103a"
-          else
-            echo "WARN pinned SukiSU fetch failed; falling back to builtin HEAD"
-            git -C SukiSU fetch -q --depth 1 origin builtin
-          fi
-          git -C SukiSU checkout -q --detach FETCH_HEAD
-          git -C SukiSU rev-parse HEAD
-          rm -rf SukiSU/.git
+          rm -rf SukiSU sukisu
+          curl -kfsSL --retry 3 -o /tmp/sukisu-next.tar.gz \
+            https://git.nya.shirkneko.top:20003/shirkneko/SukiSU/archive/c776d8abddc2e67a4cfed5f2b6acff0f6869ada1.tar.gz
+          echo "812ca7aa9c18d211a081d9cede505249456d2ad25f4e8495da9a094dcbb11b13  /tmp/sukisu-next.tar.gz" | sha256sum -c -
+          tar xzf /tmp/sukisu-next.tar.gz
+          mv sukisu SukiSU
+          echo "SukiSU-Nova builtin-next c776d8abddc2e67a4cfed5f2b6acff0f6869ada1"
           ln -sfn ../SukiSU/kernel drivers/kernelsu
-          ls drivers/kernelsu/Makefile drivers/kernelsu/Kconfig || (echo SUKISU_SRC_MISSING && exit 1)
-          python3 - <<'PY'
-          import io, os
-          p = 'drivers/kernelsu/kernel_includes.h'
-          s = io.open(p, encoding='utf-8', errors='surrogateescape').read()
-          old = '#include <linux/static_call.h>'
-          if '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n#include <linux/static_call.h>\n#endif' not in s and old in s:
-              s = s.replace(old,
-                  '#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)\n'
-                  '#include <linux/static_call.h>\n'
-                  '#endif', 1)
-              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
-              print('guarded static_call include')
-          pk = 'drivers/kernelsu/extension/kpm/kpm.c'
-          if os.path.exists(pk):
-              s = io.open(pk, encoding='utf-8', errors='surrogateescape').read()
-              if 'ksu419_access_ok' not in s:
-                  s = s.replace('access_ok(', 'ksu419_access_ok(')
-                  hdr = ('/* KSU419_ACCESSOK */\n#include <linux/version.h>\n#include <linux/uaccess.h>\n'
-                         '#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0)\n'
-                         '#define ksu419_access_ok(addr, size) access_ok(VERIFY_WRITE, (addr), (size))\n'
-                         '#else\n'
-                         '#define ksu419_access_ok(addr, size) access_ok((addr), (size))\n#endif\n')
-                  io.open(pk, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(hdr + s)
-                  print('kpm access_ok compat applied')
-          PY
-          head -40 drivers/kernelsu/Kconfig
-          python3 - <<'PY'
+          ls drivers/kernelsu/Makefile drivers/kernelsu/Kbuild drivers/kernelsu/Kconfig || (echo SUKISU_SRC_MISSING && exit 1)
+          head -30 drivers/kernelsu/Kconfig
+          python3 - <<'PY2'
           import io
           kc = 'drivers/Kconfig'
           s = io.open(kc, encoding='utf-8', errors='surrogateescape').read()
@@ -133,7 +95,7 @@ jobs:
               m += '\nobj-$(CONFIG_KSU) += kernelsu/\n'
               io.open(km, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(m)
               print('drivers/Makefile hooked')
-          PY
+          PY2
 
       - name: SukiSU manual hooks (builtin branch, 4.19 ARM64)
         if: matrix.sukisu == '1' && matrix.susfs != '1'
@@ -321,11 +283,207 @@ jobs:
                   p.unlink()
           PY
 
-          curl -fsSL --retry 3 -o /tmp/apply_sukisu_susfs_hooks.py \
-            https://raw.githubusercontent.com/lutherping/oneplus8t-crdroid11-sukisu/44d286fce22f1d7d2b8d4a26cc9070c333c50e1f/scripts/apply_sukisu_susfs_hooks.py
-          python3 -m py_compile /tmp/apply_sukisu_susfs_hooks.py
+          cat > /tmp/apply_sukisu_next_hooks.py <<'PYHOOKS'
+          #!/usr/bin/env python3
+          """Apply SukiSU-Nova (Forgejo builtin, 2026-12) + SUSFS 4.19 inline hook calls for K7 4.19.157."""
+          from __future__ import annotations
+          import pathlib, sys
+
+          def replace_once(text, target, replacement, label):
+              n = text.count(target)
+              if n != 1:
+                  raise RuntimeError(f"[{label}] expected 1 match, got {n}:\n{target}")
+              return text.replace(target, replacement, 1)
+
+          def patch_namespace(root):
+              p = root / "fs" / "namespace.c"
+              rej = root / "fs" / "namespace.c.rej"
+              orig = root / "fs" / "namespace.c.orig"
+              txt = p.read_text(encoding="utf-8", errors="replace")
+              if "#define CL_COPY_MNT_NS" not in txt:
+                  txt = replace_once(txt,
+                      "#include <linux/sched/task.h>\n\n#include \"pnode.h\"\n#include \"internal.h\"\n",
+                      "#include <linux/sched/task.h>\n#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif // CONFIG_KSU_SUSFS\n\n#include \"pnode.h\"\n#include \"internal.h\"\n\n#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT\nextern bool susfs_is_current_ksu_domain(void);\nextern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;\n\n#define CL_COPY_MNT_NS BIT(25) /* used by copy_mnt_ns() */\n\n#endif // CONFIG_KSU_SUSFS_SUS_MOUNT\n",
+                      "fs/namespace.c header")
+                  p.write_text(txt, encoding="utf-8")
+                  print("[+] fs/namespace.c: header conflict resolved")
+              if rej.exists():
+                  rt = rej.read_text(encoding="utf-8", errors="replace")
+                  if rt.count("@@") == 2 and "CL_COPY_MNT_NS BIT(25)" in rt:
+                      rej.unlink()
+                      if orig.exists(): orig.unlink()
+                      print("[+] fs/namespace.c.rej removed")
+                  else:
+                      print("[!] fs/namespace.c.rej unexpected; left intact")
+
+          def patch_namei(root):
+              p = root / "fs" / "namei.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              old = "static int filename_lookup(int dfd, struct filename *name, unsigned flags,"
+              new = "int filename_lookup(int dfd, struct filename *name, unsigned flags,"
+              if old in t:
+                  p.write_text(t.replace(old, new, 1), encoding="utf-8")
+                  print("[+] fs/namei.c: filename_lookup non-static")
+              elif new in t:
+                  print("[=] fs/namei.c already patched")
+              else:
+                  raise RuntimeError("filename_lookup anchor missing")
+
+          def patch_exec(root):
+              p = root / "fs" / "exec.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_execveat_sucompat" in t:
+                  print("[=] fs/exec.c already hooked")
+                  return
+              t = replace_once(t, "#include <linux/vmalloc.h>\n",
+                  "#include <linux/vmalloc.h>\n#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif\n", "exec include")
+              t = replace_once(t, "static int __do_execve_file(int fd, struct filename *filename,\n",
+                  "#ifdef CONFIG_KSU_SUSFS\n"
+                  "extern struct static_key_true ksu_su_compat_enabled;\n"
+                  "extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;\n"
+                  "extern bool __ksu_is_allow_uid_for_current(uid_t uid);\n"
+                  "extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n"
+                  "extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);\n"
+                  "extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags, int *retval);\n"
+                  "#endif\n"
+                  "static int __do_execve_file(int fd, struct filename *filename,\n", "exec externs")
+              t = replace_once(t,
+                  "\tstruct files_struct *displaced;\n\tint retval;\n\n\tif (IS_ERR(filename))\n\t\treturn PTR_ERR(filename);\n",
+                  "\tstruct files_struct *displaced;\n\tint retval;\n#ifdef CONFIG_KSU_SUSFS\n\tbool is_su_session = false;\n#endif\n\n\tif (IS_ERR(filename))\n\t\treturn PTR_ERR(filename);\n#ifdef CONFIG_KSU_SUSFS\n\tif (likely(susfs_is_current_proc_no_su()))\n\t\tgoto orig_flow;\n\tif (likely(static_branch_likely(&ksu_su_compat_enabled)) && likely(filename)) {\n\t\tif (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))\n\t\t\tis_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n\t\telse\n\t\t\tis_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);\n\t}\norig_flow:\n#endif\n", "exec prehook")
+              t = replace_once(t,
+                  "\tfree_bprm(bprm);\n\tkfree(pathbuf);\n\tif (filename)\n\t\tputname(filename);\n",
+                  "\tfree_bprm(bprm);\n\tkfree(pathbuf);\n#ifdef CONFIG_KSU_SUSFS\n\tif (unlikely(is_su_session))\n\t\t(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);\n#endif\n\tif (filename)\n\t\tputname(filename);\n", "exec posthook")
+              p.write_text(t, encoding="utf-8")
+              print("[+] fs/exec.c: hooked")
+
+          def patch_open(root):
+              p = root / "fs" / "open.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_faccessat" in t:
+                  print("[=] fs/open.c already hooked"); return
+              t = replace_once(t, "#include <linux/compat.h>\n",
+                  "#include <linux/compat.h>\n#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#endif\n", "open include")
+              t = replace_once(t, "long do_faccessat(int dfd, const char __user *filename, int mode)\n",
+                  "#ifdef CONFIG_KSU_SUSFS\n"
+                  "extern struct static_key_true ksu_su_compat_enabled;\n"
+                  "extern bool __ksu_is_allow_uid_for_current(uid_t uid);\n"
+                  "extern int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode, int *flags);\n"
+                  "extern int filename_lookup(int dfd, struct filename *name, unsigned flags, struct path *path, struct path *root);\n"
+                  "#endif\n"
+                  "long do_faccessat(int dfd, const char __user *filename, int mode)\n", "open externs")
+              t = replace_once(t, "\tint res;\n\tunsigned int lookup_flags = LOOKUP_FOLLOW;\n\n\tif (mode & ~S_IRWXO)",
+                  "\tint res;\n\tunsigned int lookup_flags = LOOKUP_FOLLOW;\n#ifdef CONFIG_KSU_SUSFS\n\tstruct filename *fname = NULL;\n#endif\n\n\tif (mode & ~S_IRWXO)", "open locals")
+              t = replace_once(t,
+                  "\told_cred = override_creds(override_cred);\nretry:\n\tres = user_path_at(dfd, filename, lookup_flags, &path);\n\tif (res)\n\t\tgoto out;\n",
+                  "\told_cred = override_creds(override_cred);\nretry:\n#ifdef CONFIG_KSU_SUSFS\n\tfname = getname_flags(filename, lookup_flags, NULL);\n\tif (likely(susfs_is_current_proc_no_su()))\n\t\tgoto orig_flow;\n\tif (likely(static_branch_likely(&ksu_su_compat_enabled))) {\n\t\tif (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))\n\t\t\tksu_handle_faccessat(&dfd, &fname, &mode, NULL);\n\t}\norig_flow:\n\tres = filename_lookup(dfd, fname, lookup_flags, &path, NULL);\n#else\n\tres = user_path_at(dfd, filename, lookup_flags, &path);\n#endif\n\tif (res)\n\t\tgoto out;\n", "open lookup")
+              p.write_text(t, encoding="utf-8")
+              print("[+] fs/open.c: hooked")
+
+          def patch_read_write(root):
+              p = root / "fs" / "read_write.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_sys_read" in t:
+                  print("[=] fs/read_write.c already hooked"); return
+              t = replace_once(t,
+                  "SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)\n{\n\treturn ksys_read(fd, buf, count);\n}\n",
+                  "#ifdef CONFIG_KSU_SUSFS\nextern void ksu_handle_sys_read(unsigned int fd);\n#endif\n"
+                  "SYSCALL_DEFINE3(read, unsigned int, fd, char __user *, buf, size_t, count)\n{\n#ifdef CONFIG_KSU_SUSFS\n\tksu_handle_sys_read(fd);\n#endif\n\treturn ksys_read(fd, buf, count);\n}\n", "read syscall")
+              p.write_text(t, encoding="utf-8")
+              print("[+] fs/read_write.c: hooked")
+
+          def patch_stat(root):
+              p = root / "fs" / "stat.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_stat" in t:
+                  print("[=] fs/stat.c already hooked"); return
+              t = replace_once(t, "#include <asm/unistd.h>\n",
+                  "#include <asm/unistd.h>\n#include \"internal.h\"\n#ifdef CONFIG_KSU_SUSFS\n#include <linux/susfs_def.h>\n#include \"mount.h\"\nextern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);\nextern struct static_key_true ksu_su_compat_enabled;\nextern bool __ksu_is_allow_uid_for_current(uid_t uid);\nextern int ksu_handle_stat(int *dfd, struct filename **filename, int *flags);\n#endif\n", "stat includes")
+              t = replace_once(t,
+                  "\t\terror = vfs_getattr(&f.file->f_path, stat,\n\t\t\t\t    request_mask, query_flags);\n\t\tfdput(f);\n",
+                  "\t\terror = vfs_getattr(&f.file->f_path, stat,\n\t\t\t\t    request_mask, query_flags);\n\t\tfdput(f);\n#ifdef CONFIG_KSU_SUSFS\n\t\tksu_handle_vfs_fstat(fd, &stat->size);\n#endif\n", "stat vfs_fstat")
+              t = replace_once(t,
+                  "\tint error = -EINVAL;\n\tunsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;\n",
+                  "\tint error = -EINVAL;\n\tunsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;\n#ifdef CONFIG_KSU_SUSFS\n\tstruct filename *fname = NULL;\n\textern int filename_lookup(int dfd, struct filename *name, unsigned flags, struct path *path, struct path *root);\n#endif\n", "stat locals")
+              t = replace_once(t,
+                  "retry:\n\terror = user_path_at(dfd, filename, lookup_flags, &path);\n\tif (error)\n\t\tgoto out;\n",
+                  "retry:\n#ifdef CONFIG_KSU_SUSFS\n\tfname = getname_flags(filename, lookup_flags, NULL);\n\tif (likely(susfs_is_current_proc_no_su()))\n\t\tgoto orig_flow;\n\tif (likely(static_branch_likely(&ksu_su_compat_enabled))) {\n\t\tif (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))\n\t\t\tksu_handle_stat(&dfd, &fname, &flags);\n\t}\norig_flow:\n\terror = filename_lookup(dfd, fname, lookup_flags, &path, NULL);\n#else\n\terror = user_path_at(dfd, filename, lookup_flags, &path);\n#endif\n\tif (error)\n\t\tgoto out;\n", "stat lookup")
+              p.write_text(t, encoding="utf-8")
+              print("[+] fs/stat.c: hooked")
+
+          def patch_input(root):
+              p = root / "drivers" / "input" / "input.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_input_handle_event" in t:
+                  print("[=] drivers/input/input.c already hooked"); return
+              anchor = "static void input_handle_event(struct input_dev *dev,\n\t\t\t       unsigned int type, unsigned int code, int value)\n{\n\tint disposition = input_get_disposition(dev, type, code, &value);\n"
+              repl = ("#ifdef CONFIG_KSU_SUSFS\nextern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);\n#endif\n"
+                      "static void input_handle_event(struct input_dev *dev,\n\t\t\t       unsigned int type, unsigned int code, int value)\n{\n"
+                      "#ifdef CONFIG_KSU_SUSFS\n\tksu_handle_input_handle_event(&type, &code, &value);\n#endif\n"
+                      "\tint disposition = input_get_disposition(dev, type, code, &value);\n")
+              t = replace_once(t, anchor, repl, "input_handle_event")
+              p.write_text(t, encoding="utf-8")
+              print("[+] drivers/input/input.c: hooked")
+
+          def patch_sys(root):
+              p = root / "kernel" / "sys.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_setresuid" in t:
+                  print("[=] kernel/sys.c already hooked"); return
+              t = replace_once(t,
+                  "SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)\n{\n\treturn __sys_setresuid(ruid, euid, suid);\n}\n",
+                  "#ifdef CONFIG_KSU_SUSFS\nextern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);\n#endif\n"
+                  "SYSCALL_DEFINE3(setresuid, uid_t, ruid, uid_t, euid, uid_t, suid)\n{\n#ifdef CONFIG_KSU_SUSFS\n\tif (ksu_handle_setresuid(ruid, euid, suid))\n\t\tpr_info(\"Something wrong with ksu_handle_setresuid()\\n\");\n#endif\n\treturn __sys_setresuid(ruid, euid, suid);\n}\n", "setresuid")
+              p.write_text(t, encoding="utf-8")
+              print("[+] kernel/sys.c: hooked")
+
+          def patch_reboot(root):
+              p = root / "kernel" / "reboot.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_handle_sys_reboot" in t:
+                  print("[=] kernel/reboot.c already hooked"); return
+              old = ("SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n"
+                     "\t\tvoid __user *, arg)\n{\n\tstruct pid_namespace *pid_ns = task_active_pid_ns(current);\n\tchar buffer[256];\n\tint ret = 0;\n\n\t/* We only trust the superuser with rebooting the system. */\n")
+              new = ("#ifdef CONFIG_KSU_SUSFS\nextern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);\n#endif\n"
+                     "SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,\n\t\tvoid __user *, arg)\n{\n\tstruct pid_namespace *pid_ns = task_active_pid_ns(current);\n\tchar buffer[256];\n\tint ret = 0;\n\n"
+                     "#ifdef CONFIG_KSU_SUSFS\n\tif (system_state == SYSTEM_RUNNING)\n\t\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n#endif\n\n\t/* We only trust the superuser with rebooting the system. */\n")
+              t = replace_once(t, old, new, "reboot syscall")
+              p.write_text(t, encoding="utf-8")
+              print("[+] kernel/reboot.c: hooked")
+
+          def patch_selinux_hide_status(root):
+              p = root / "SukiSU" / "kernel" / "feature" / "selinux_hide.c"
+              if not p.exists():
+                  p = root / "drivers" / "kernelsu" / "feature" / "selinux_hide.c"
+              t = p.read_text(encoding="utf-8", errors="replace")
+              if "ksu_init_hook_sel_handle_status_ops_open();" in t.split("ksu_susfs_selinux_hide_init();")[0]:
+                  print("[=] selinux_hide.c status hook already present"); return
+              anchor = "\tksu_susfs_selinux_hide_init();\n"
+              if t.count(anchor) != 1:
+                  raise RuntimeError(f"selinux_hide anchor count {t.count(anchor)}")
+              t = t.replace(anchor, "\t/* K7: old SUSFS 4.19 patch does not touch selinuxfs; hook status runtime as well */\n\tksu_init_hook_sel_handle_status_ops_open();\n" + anchor, 1)
+              p.write_text(t, encoding="utf-8")
+              print("[+] feature/selinux_hide.c: runtime status hook added for SUSFS path")
+
+          def main():
+              root = pathlib.Path(sys.argv[1]).resolve()
+              patch_namespace(root)
+              patch_namei(root)
+              patch_exec(root)
+              patch_open(root)
+              patch_read_write(root)
+              patch_stat(root)
+              patch_input(root)
+              patch_sys(root)
+              patch_reboot(root)
+              patch_selinux_hide_status(root)
+              print("[+] All SukiSU-Nova builtin + SUSFS 4.19 inline hooks applied cleanly.")
+
+          if __name__ == "__main__":
+              main()
+          PYHOOKS
+          python3 -m py_compile /tmp/apply_sukisu_next_hooks.py
           ln -sfn SukiSU KernelSU
-          python3 /tmp/apply_sukisu_susfs_hooks.py "$PWD" | tee /tmp/susfs_hooks.log
+          python3 /tmp/apply_sukisu_next_hooks.py "$PWD" | tee /tmp/susfs_hooks.log
 
           echo "--- remaining rejects ---"
           if find . -name '*.rej' | grep -q .; then
@@ -459,10 +617,12 @@ jobs:
             fi
             if [ "$SUSFS" = "1" ]; then
               KARGS+=(-e THREAD_INFO_IN_TASK -e KALLSYMS -e KALLSYMS_ALL -e KSU_SUSFS \
+                -e KSU_SUSFS_INLINE_HOOK -e KSU_LSM_SECURITY_HOOKS \
                 -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
                 -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
                 -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT \
                 -e KSU_SUSFS_SUS_MAP -e KSU_SUSFS_PRIORITY_UID_FILTER)
+              KARGS+=(-d KSU_HACK_ARM64_BRANCH_LINK -d KSU_TAMPER_SYSCALL_TABLE -e KSU_SHELL_HAS_SU_ALWAYS)
             else
               KARGS+=(-d KSU_SUSFS)
             fi
@@ -510,7 +670,7 @@ jobs:
             req="CONFIG_KSU=y CONFIG_KSU_FEATURE_ADBROOT=y"
             if [ "$KPM" = "1" ]; then req="$req CONFIG_KPM=y CONFIG_KALLSYMS_ALL=y"; fi
             if [ "$SUSFS" = "1" ]; then
-              req="$req CONFIG_THREAD_INFO_IN_TASK=y CONFIG_KSU_SUSFS=y CONFIG_KSU_SUSFS_SUS_PATH=y CONFIG_KSU_SUSFS_SUS_MOUNT=y CONFIG_KSU_SUSFS_SUS_KSTAT=y CONFIG_KSU_SUSFS_SPOOF_UNAME=y CONFIG_KSU_SUSFS_ENABLE_LOG=y CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y CONFIG_KSU_SUSFS_OPEN_REDIRECT=y CONFIG_KSU_SUSFS_SUS_MAP=y CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y"
+              req="$req CONFIG_THREAD_INFO_IN_TASK=y CONFIG_KSU_SUSFS=y CONFIG_KSU_SUSFS_INLINE_HOOK=y CONFIG_KSU_LSM_SECURITY_HOOKS=y CONFIG_KSU_SUSFS_SUS_PATH=y CONFIG_KSU_SUSFS_SUS_MOUNT=y CONFIG_KSU_SUSFS_SUS_KSTAT=y CONFIG_KSU_SUSFS_SPOOF_UNAME=y CONFIG_KSU_SUSFS_ENABLE_LOG=y CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y CONFIG_KSU_SUSFS_OPEN_REDIRECT=y CONFIG_KSU_SUSFS_SUS_MAP=y CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y"
             fi
             for kv in $req; do
               key=${kv%%=*}; val=${kv#*=}
@@ -646,7 +806,7 @@ jobs:
           ## end boot install
           AK3
           case "${{ matrix.variant }}" in
-            *full) FEAT="SukiSU Nova builtin + SUSFS v2.4 full + ADBROOT + KPM" ;;
+            *full) FEAT="SukiSU Nova builtin-next c776d8 + SUSFS v2.4 满血版 + ADBROOT + KPM" ;;
             *sukisu) FEAT="SukiSU Nova builtin (no SUSFS)" ;;
             *) FEAT="plain stock-config" ;;
           esac
