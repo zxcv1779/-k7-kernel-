@@ -1,0 +1,51 @@
+name: bootstrap-display-sync
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/bootstrap-display.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download display backport files
+        run: |
+          set -euo pipefail
+          get() { curl -fsSL --retry 5 --connect-timeout 15 --max-time 120 -o "$1" "$2"; }
+          get k510/apply.py https://aka.doubaocdn.com/s/yVFw2aYGtk
+          get k510/k7-510.fragment https://aka.doubaocdn.com/s/yOirOpDKdv
+          get k510/files/sm7250.dtsi https://aka.doubaocdn.com/s/n9RAnVqwZk
+          get k510/files/sm7250-oppo-pclm50.dts https://aka.doubaocdn.com/s/MHaGrVHIMU
+          get k510/files/sm7250-oppo-pclm50-gpu.dts https://aka.doubaocdn.com/s/QEeuilKHsr
+          get k510/files/dispcc-sm7250.c https://aka.doubaocdn.com/s/LVUbnN3if3
+          get k510/files/qcom,dispcc-sm7250.h https://aka.doubaocdn.com/s/VILmVAXPv7
+          get k510/files/dpu_6_1_sm7250.h https://aka.doubaocdn.com/s/Auc3RMprf9
+          get k510/files/panel-samsung-ams644va04.c https://aka.doubaocdn.com/s/qdCyKpeVBc
+          sha256sum -c - <<'EOF'
+          d7dfea76b436aea0cd02316b8369d626a99f56e673e4410fada2a3e367fbc86c  k510/apply.py
+          c260d66ce8a4c704d0bec3b0e7764ec9bdd3b10ea23e1c536bc01c29dff74d43  k510/k7-510.fragment
+          308c92814c33d5df96769383f43c3e574f13ccd343f66f8d6fc72f250e766802  k510/files/sm7250.dtsi
+          5f2fd72d2edbeeb7adbed78153359a3422926c83ac342c8e5b00449a88aa8acb  k510/files/sm7250-oppo-pclm50.dts
+          eed3d763abaa7e25df5a7eba90c41e77b863c1296af5b2ac2e37835423a218b7  k510/files/sm7250-oppo-pclm50-gpu.dts
+          aa0943db825461a2430fc4d24b26483045bd08f1e88cf7b0db7e9277d39c6c1c  k510/files/dispcc-sm7250.c
+          fc87b78663ca61a5a3b7c10dc638fabcd7e09032fb462b4cd844279c338b2a47  k510/files/qcom,dispcc-sm7250.h
+          40233c72ec4944184321bca139b1b465afe6a044081628136da23f818eaa9d9a  k510/files/dpu_6_1_sm7250.h
+          269389ad150f5968a67c27fafeb6818701022c45f21f30a14523e8465760d11e  k510/files/panel-samsung-ams644va04.c
+          EOF
+      - name: Commit and push to main
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add k510
+          git diff --cached --quiet && { echo "no changes"; exit 0; }
+          git commit -m "feat(5.10): backport SM7250 display stack (MDSS/DPU 6.1, DSI 6G v2, dispcc, AMS644VA04 panel)"
+          git push origin HEAD:main
