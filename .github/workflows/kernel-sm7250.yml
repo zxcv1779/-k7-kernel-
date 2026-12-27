@@ -15,8 +15,16 @@ jobs:
         include:
           - variant: sm7250-sukisu
             sukisu: "1"
+            susfs: ""
+            kpm: ""
+          - variant: sm7250-sukisu-full
+            sukisu: "1"
+            susfs: "1"
+            kpm: "1"
           - variant: sm7250-plain
             sukisu: ""
+            susfs: ""
+            kpm: ""
 
     env:
       CCVAL: clang-12 --target=aarch64-linux-gnu -B/opt/xtools/
@@ -70,7 +78,17 @@ jobs:
         if: matrix.sukisu == '1'
         run: |
           cd kernel/msm-4.19
-          git clone --depth 1 -b builtin https://github.com/SukiSU-Ultra/SukiSU-Ultra.git SukiSU
+          rm -rf SukiSU
+          git init -q SukiSU
+          git -C SukiSU remote add origin https://github.com/SukiSU-Nova/SukiSU-Nova.git
+          if git -C SukiSU fetch -q --depth 1 origin 4bec532dd447e2852aa8932afa768255350c103a; then
+            echo "Pinned SukiSU commit 4bec532dd447e2852aa8932afa768255350c103a"
+          else
+            echo "WARN pinned SukiSU fetch failed; falling back to builtin HEAD"
+            git -C SukiSU fetch -q --depth 1 origin builtin
+          fi
+          git -C SukiSU checkout -q --detach FETCH_HEAD
+          git -C SukiSU rev-parse HEAD
           rm -rf SukiSU/.git
           ln -sfn ../SukiSU/kernel drivers/kernelsu
           ls drivers/kernelsu/Makefile drivers/kernelsu/Kconfig || (echo SUKISU_SRC_MISSING && exit 1)
@@ -118,7 +136,7 @@ jobs:
           PY
 
       - name: SukiSU manual hooks (builtin branch, 4.19 ARM64)
-        if: matrix.sukisu == '1'
+        if: matrix.sukisu == '1' && matrix.susfs != '1'
         run: |
           cd kernel/msm-4.19
           python3 - <<'PY'
@@ -198,6 +216,120 @@ jobs:
           wr(p, s)
           PY
           grep -n 'ksu_handle_' fs/exec.c fs/open.c fs/stat.c kernel/reboot.c
+
+      - name: SukiSU SUSFS v2.4 full integration (4.19 non-GKI)
+        if: matrix.susfs == '1'
+        run: |
+          cd kernel/msm-4.19
+          curl -fsSL --retry 3 -o /tmp/susfs_patch_to_4.19.patch \
+            https://raw.githubusercontent.com/JackA1ltman/NonGKI_Kernel_Build_2nd/fc762760776a3e08e8a417d683acb0cbc9ce862f/Patches/Patch/susfs_patch_to_4.19.patch
+          echo "341ff4051c895475e58c7997c703ec9aad3ac6176b2ca43e8055fe0d50df82f4  /tmp/susfs_patch_to_4.19.patch" | sha256sum -c -
+          set +e
+          patch -p1 --forward --no-backup-if-mismatch < /tmp/susfs_patch_to_4.19.patch > /tmp/susfs_patch.log 2>&1
+          set -e
+          tail -60 /tmp/susfs_patch.log || true
+          echo "--- rejects after SUSFS patch ---"
+          find . -name '*.rej' -print | sort
+          python3 - <<'PY'
+          import pathlib
+          root = pathlib.Path('.')
+          allowed = {'fs/namespace.c.rej', 'fs/notify/fdinfo.c.rej'}
+          rejs = {str(p.relative_to(root)) for p in root.rglob('*.rej')}
+          unexpected = rejs - allowed
+          if unexpected:
+              for rel in sorted(unexpected):
+                  print('==== UNEXPECTED REJECT', rel)
+                  print((root / rel).read_text(encoding='utf-8', errors='replace')[:4000])
+              raise SystemExit('unexpected SUSFS rejects: ' + ', '.join(sorted(unexpected)))
+          fdinfo = root / 'fs' / 'notify' / 'fdinfo.c'
+          s = fdinfo.read_text(encoding='utf-8', errors='replace')
+          if 'if (susfs_is_current_app_uid())' not in s:
+              anchor = '\tif (inode) {\n\t\t/*\n\t\t * IN_ALL_EVENTS'
+              assert s.count(anchor) == 1, 'fdinfo inode anchor not found exactly once'
+              block = r'''
+          #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+          		if (susfs_is_current_app_uid()) {
+          			bool is_fuse = false;
+          			if (susfs_is_inode_sus_kstat(inode, &is_fuse)) {
+          				unsigned long ino = inode->i_ino;
+          				dev_t dev = inode->i_sb->s_dev;
+          				susfs_sus_kstat_spoof_inotify_fdinfo(&ino, &dev);
+          				seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",
+          						inode_mark->wd, ino, dev,
+          						mark->mask & IN_ALL_EVENTS, mark->ignored_mask);
+          				show_mark_fhandle(m, inode);
+          				seq_putc(m, '\n');
+          				iput(inode);
+          				return;
+          			}
+          		}
+          #endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+          #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+          		if (likely(susfs_is_current_proc_umounted())) {
+          			struct mount *mnt = real_mount(file->f_path.mnt);
+          			if (mnt->mnt_id >= DEFAULT_KSU_MNT_ID) {
+          				struct path path;
+          				char *pathname = kmalloc(PAGE_SIZE, GFP_KERNEL);
+          				char *dpath;
+          				if (!pathname) {
+          					goto orig_flow;
+          				}
+          				dpath = d_path(&file->f_path, pathname, PAGE_SIZE);
+          				if (IS_ERR_OR_NULL(dpath)) {
+          					goto out_kfree;
+          				}
+          				if (kern_path(dpath, 0, &path)) {
+          					goto out_kfree;
+          				}
+          				if (!d_backing_inode(path.dentry)) {
+          					goto out_path_put;
+          				}
+          				seq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",
+          						inode_mark->wd, d_backing_inode(path.dentry)->i_ino, d_backing_inode(path.dentry)->i_sb->s_dev,
+          						mark->mask & IN_ALL_EVENTS, mark->ignored_mask);
+          				show_mark_fhandle(m, d_backing_inode(path.dentry));
+          				seq_putc(m, '\n');
+          				path_put(&path);
+          				kfree(pathname);
+          				iput(inode);
+          				return;
+          out_path_put:
+          				path_put(&path);
+          out_kfree:
+          				kfree(pathname);
+          			}
+          		}
+          orig_flow:
+          #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+          '''
+              block = block.lstrip('\n')
+              s = s.replace(anchor, '\tif (inode) {\n' + block + '\t\t/*\n\t\t * IN_ALL_EVENTS', 1)
+              fdinfo.write_text(s, encoding='utf-8', newline='\n')
+              print('[+] fs/notify/fdinfo.c: inserted SUSFS inotify spoof block (OPPO 4.19.157 adaptation)')
+          else:
+              print('[=] fs/notify/fdinfo.c: SUSFS block already present')
+          for p in (root / 'fs' / 'notify' / 'fdinfo.c.rej', root / 'fs' / 'notify' / 'fdinfo.c.orig'):
+              if p.exists():
+                  p.unlink()
+          PY
+
+          curl -fsSL --retry 3 -o /tmp/apply_sukisu_susfs_hooks.py \
+            https://raw.githubusercontent.com/lutherping/oneplus8t-crdroid11-sukisu/44d286fce22f1d7d2b8d4a26cc9070c333c50e1f/scripts/apply_sukisu_susfs_hooks.py
+          python3 -m py_compile /tmp/apply_sukisu_susfs_hooks.py
+          ln -sfn SukiSU KernelSU
+          python3 /tmp/apply_sukisu_susfs_hooks.py "$PWD" | tee /tmp/susfs_hooks.log
+
+          echo "--- remaining rejects ---"
+          if find . -name '*.rej' | grep -q .; then
+            find . -name '*.rej' -print -exec cat {} \;
+            exit 1
+          fi
+          echo "--- key SUSFS hook markers ---"
+          grep -n 'CONFIG_KSU_SUSFS' fs/namespace.c | head -3
+          grep -n 'ksu_handle_execveat_sucompat' fs/exec.c | head -3
+          grep -n 'ksu_handle_faccessat' fs/open.c | head -3
+          grep -n 'ksu_handle_stat' fs/stat.c | head -3
+          grep -n 'susfs_is_inode_sus_kstat\|DEFAULT_KSU_MNT_ID' fs/notify/fdinfo.c | head -5
 
       - name: Tree compatibility fixes (4.19 + clang12)
         run: |
@@ -300,6 +432,8 @@ jobs:
       - name: Configure (self-healing olddefconfig)
         env:
           SUKSU: ${{ matrix.sukisu }}
+          SUSFS: ${{ matrix.susfs }}
+          KPM: ${{ matrix.kpm }}
         run: |
           cd kernel/msm-4.19
           mkdir -p out
@@ -308,7 +442,23 @@ jobs:
                  -d DEBUG_LOCK_ALLOC -d PROVE_LOCKING -d LOCKDEP -d DEBUG_ATOMIC_SLEEP
                  -e SECTION_MISMATCH_WARN_ONLY -d KPROBES -d KRETPROBES -d MODULE_SIG -d MODULE_SIG_FORCE
                  --set-str LOCALVERSION "" -d KSU)
-          if [ "$SUKSU" = "1" ]; then KARGS+=(-e KSU -d KPM -d KSU_SUSFS -e KSU_MANUAL_SU); fi
+          if [ "$SUKSU" = "1" ]; then
+            KARGS+=(-e KSU -e KSU_FEATURE_ADBROOT -d KSU_MANUAL_SU)
+            if [ "$KPM" = "1" ]; then
+              KARGS+=(-e KPM)
+            else
+              KARGS+=(-d KPM)
+            fi
+            if [ "$SUSFS" = "1" ]; then
+              KARGS+=(-e THREAD_INFO_IN_TASK -e KALLSYMS -e KALLSYMS_ALL -e KSU_SUSFS \
+                -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
+                -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+                -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT \
+                -e KSU_SUSFS_SUS_MAP -e KSU_SUSFS_PRIORITY_UID_FILTER)
+            else
+              KARGS+=(-d KSU_SUSFS)
+            fi
+          fi
           scripts/config --file out/.config "${KARGS[@]}"
           python3 - <<'PY'
           import io
@@ -347,6 +497,25 @@ jobs:
           echo "========== KEY CONFIG =========="
           ls -ld drivers/soc/oplus/owakelock include/soc/oplus/oplus_wakelock_profiler.h 2>&1 || true
           grep -E 'CONFIG_(MODULES|MODVERSIONS|MODULE_SIG|KPROBES|KRETPROBES|LOCALVERSION|KSU|KPM|EROFS_FS|EROFS_FS_ZIP|ARM64_ERRATUM_1542419|OPLUS_WAKELOCK_PROFILER|OPLUS_POWER_QCOM)[= ]' out/.config || true
+          if [ "$SUKSU" = "1" ]; then
+            echo "========== SUKISU CONFIG VERIFY =========="
+            req="CONFIG_KSU=y CONFIG_KSU_FEATURE_ADBROOT=y"
+            if [ "$KPM" = "1" ]; then req="$req CONFIG_KPM=y CONFIG_KALLSYMS_ALL=y"; fi
+            if [ "$SUSFS" = "1" ]; then
+              req="$req CONFIG_THREAD_INFO_IN_TASK=y CONFIG_KSU_SUSFS=y CONFIG_KSU_SUSFS_SUS_PATH=y CONFIG_KSU_SUSFS_SUS_MOUNT=y CONFIG_KSU_SUSFS_SUS_KSTAT=y CONFIG_KSU_SUSFS_SPOOF_UNAME=y CONFIG_KSU_SUSFS_ENABLE_LOG=y CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y CONFIG_KSU_SUSFS_OPEN_REDIRECT=y CONFIG_KSU_SUSFS_SUS_MAP=y CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y"
+            fi
+            for kv in $req; do
+              key=${kv%%=*}; val=${kv#*=}
+              if ! grep -qx "$key=$val" out/.config; then
+                echo "CONFIG_VERIFY_FAIL: missing $key=$val"
+                grep -E "^${key}[= ]|# ${key} is not set" out/.config || true
+                exit 1
+              fi
+            done
+            echo "CONFIG_VERIFY_OK: $req"
+            grep -E '^CONFIG_(KSU|KSU_|KPM|THREAD_INFO_IN_TASK|KALLSYMS)' out/.config | sort
+            grep -E 'KPROBES' out/.config || true
+          fi
 
       - name: Probe sizeof(struct module)
         run: |
@@ -400,6 +569,85 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Patch Image with KernelPatch 0.14.0 (SukiSU KPM)
+        if: matrix.kpm == '1'
+        run: |
+          cd kernel/msm-4.19
+          IMG=out/arch/arm64/boot/Image
+          if [ ! -f "$IMG" ]; then echo "NO_IMAGE_FOR_KPM"; exit 0; fi
+          BASE="https://github.com/SukiSU-Nova/SukiSU_KernelPatch_patch/releases/download/0.14.0"
+          curl -fsSL --retry 3 "$BASE/kpimg" -o /tmp/kpimg
+          curl -fsSL --retry 3 "$BASE/kptools-linux" -o /tmp/kptools-linux
+          echo "ab020f31ca1c058603917e46d8a6691fbce0dd5cdc135a9cd8dc780e89472716  /tmp/kpimg" | sha256sum -c -
+          echo "a6b912ca964d35427d7fbcd87273abac604970e9746fa0613362be971f07259d  /tmp/kptools-linux" | sha256sum -c -
+          chmod +x /tmp/kptools-linux
+          grep -Eq '[[:space:]]__arm64_sys_truncate(\.cfi(_jt)?)?$' out/System.map || { echo "NO __arm64_sys_truncate IN System.map"; exit 1; }
+          sha256sum "$IMG"
+          /tmp/kptools-linux --patch --image "$IMG" --kpimg /tmp/kpimg --out "$IMG.kpm" | tee /tmp/kpm_patch.log
+          test -s "$IMG.kpm"
+          if cmp -s "$IMG" "$IMG.kpm"; then echo "KERNELPATCH_NO_CHANGE"; exit 1; fi
+          /tmp/kptools-linux --list --image "$IMG.kpm" | tee -a /tmp/kpm_patch.log
+          mv -f "$IMG.kpm" "$IMG"
+          echo "KPM_PATCH_OK"; sha256sum "$IMG"; ls -la "$IMG"
+
+      - name: Build AnyKernel3 zip
+        if: hashFiles('kernel/msm-4.19/out/arch/arm64/boot/Image') != ''
+        run: |
+          mkdir -p art
+          cd "$GITHUB_WORKSPACE"
+          rm -rf AnyKernel3
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          rm -rf AnyKernel3/.git
+          cp kernel/msm-4.19/out/arch/arm64/boot/Image AnyKernel3/Image
+          cat > AnyKernel3/anykernel.sh <<'AK3'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          # global properties
+          properties() { '
+          kernel.string=K7 (PCLM50) 4.19.157-perf+
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=
+          device.name2=
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          # shell variables
+          BLOCK=auto;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          ## AnyKernel methods (DO NOT CHANGE)
+          . tools/ak3-core.sh;
+
+          ## AnyKernel boot install (replace kernel Image only; keep existing ramdisk/dtb untouched)
+          split_boot;
+
+          flash_boot;
+          ## end boot install
+          AK3
+          case "${{ matrix.variant }}" in
+            *full) FEAT="SukiSU Nova builtin + SUSFS v2.4 full + ADBROOT + KPM" ;;
+            *sukisu) FEAT="SukiSU Nova builtin (no SUSFS)" ;;
+            *) FEAT="plain stock-config" ;;
+          esac
+          sed -i "s|^kernel.string=.*|kernel.string=K7 (PCLM50) 4.19.157-perf+ ${FEAT}|" AnyKernel3/anykernel.sh
+          grep -nE '^(kernel.string|do.devicecheck|do.modules|do.systemless|BLOCK|IS_SLOT_DEVICE|split_boot|flash_boot)' AnyKernel3/anykernel.sh
+          ( cd AnyKernel3 && zip -r9 "../art/k7-${{ matrix.variant }}-ak3.zip" . -x '.git/*' '*placeholder' )
+          ls -la art/
+          sha256sum art/k7-${{ matrix.variant }}-ak3.zip
+
       - name: Collect artifacts
         run: |
           mkdir -p art
@@ -436,7 +684,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd art
-          gh release create "k7k-${{ github.run_number }}-${{ matrix.variant }}" Image \
+          ASSETS="Image"
+          ZIP="k7-${{ matrix.variant }}-ak3.zip"
+          [ -f "$ZIP" ] && ASSETS="$ASSETS $ZIP"
+          gh release create "k7k-${{ github.run_number }}-${{ matrix.variant }}" $ASSETS \
             --repo "${{ github.repository }}" \
             --title "K7 ${{ matrix.variant }} run ${{ github.run_number }}" \
             --notes "native sm7250 tree" || true
