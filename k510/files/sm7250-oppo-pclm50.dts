@@ -290,6 +290,7 @@
 		pinctrl-0 = <&touch_reset_default>, <&touch_irq_default>;
 		touchscreen-size-x = <1080>;
 		touchscreen-size-y = <2400>;
+		firmware-name = "qcom/nt36672c.bin";
 		status = "okay";
 	};
 };

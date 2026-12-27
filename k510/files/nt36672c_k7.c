@@ -18,6 +18,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
@@ -38,9 +39,18 @@
 #define K7_NVT_MAX_X		1080
 #define K7_NVT_MAX_Y		2400
 #define K7_NVT_MAX_PRESSURE	1000
+#define K7_NVT_MAX_PARTS	32
+#define K7_NVT_FW_CHUNK		512
 
 /* Novatek SPI framing: 0xff + 23-bit address, then R/W low address byte. */
 #define K7_NVT_SPI_READ_CMD	0xff
+
+struct k7_nvt_part {
+	u32 bin_addr;
+	u32 sram_addr;
+	u32 size;
+	u32 crc;
+};
 
 struct k7_nvt_ts {
 	struct spi_device *spi;
@@ -54,6 +64,7 @@ struct k7_nvt_ts {
 	struct delayed_work poll_work;
 	bool suspended;
 	bool seen_by_irq;
+	char fw_name[64];
 };
 
 static int k7_nvt_spi_read(struct k7_nvt_ts *ts, u32 addr, void *buf, size_t len)
@@ -228,6 +239,248 @@ static void k7_nvt_poll_work(struct work_struct *work)
 	schedule_delayed_work(&ts->poll_work, msecs_to_jiffies(200));
 }
 
+
+static u32 k7_nvt_le32(const u8 *p)
+{
+	return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+static void k7_nvt_put_le(u8 *p, u32 val, int n)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+		p[i] = (val >> (8 * i)) & 0xff;
+}
+
+/*
+ * Parse the Novatek firmware header used by the K7 DTBO firmware-data blob
+ * (0x22000 bytes, "NVT" marker at the end of the 0x20000-byte image area).
+ * Layout matches the in-tree nt36xxx nvt_bin_header_parser().
+ */
+static int k7_nvt_parse_fw(struct k7_nvt_ts *ts, const u8 *fw, size_t fwsize,
+			   struct k7_nvt_part *parts, int *nparts)
+{
+	u32 end, pos;
+	int info_sec_num, ovly_sec_num, info;
+	int list, total;
+
+	if (fwsize < 0x40)
+		return -EINVAL;
+
+	end = k7_nvt_le32(fw);
+	if (end < 0x30 || end > fwsize || ((end - 0x30) % 0x10)) {
+		dev_err(ts->dev, "bad fw header size 0x%x (fw 0x%zx)\n", end, fwsize);
+		return -EINVAL;
+	}
+	info_sec_num = (end - 0x30) / 0x10;
+	ovly_sec_num = (fw[0x28] & 0x10) ? (fw[0x28] & 0x0f) : 0;
+	total = 2 + info_sec_num + ovly_sec_num;
+	if (total > K7_NVT_MAX_PARTS) {
+		dev_err(ts->dev, "too many fw partitions: %d\n", total);
+		return -EINVAL;
+	}
+
+	for (list = 0; list < total; list++) {
+		struct k7_nvt_part *pt = &parts[list];
+
+		if (list < 2) {
+			pt->bin_addr = k7_nvt_le32(fw + list * 12);
+			pt->sram_addr = k7_nvt_le32(fw + list * 12 + 4);
+			pt->size = k7_nvt_le32(fw + list * 12 + 8);
+			pt->crc = k7_nvt_le32(fw + 0x18 + list * 4);
+		} else if (list < 2 + info_sec_num) {
+			pos = 0x30 + 0x10 * (list - 2);
+			pt->sram_addr = k7_nvt_le32(fw + pos);
+			pt->size = k7_nvt_le32(fw + pos + 4);
+			pt->bin_addr = k7_nvt_le32(fw + pos + 8);
+			pt->crc = k7_nvt_le32(fw + pos + 12);
+		} else {
+			info = list - 2 - info_sec_num;
+			pos = parts[1].bin_addr + 0x10 * info;
+			if ((u64)pos + 16 > fwsize)
+				return -EINVAL;
+			pt->sram_addr = k7_nvt_le32(fw + pos);
+			pt->size = k7_nvt_le32(fw + pos + 4);
+			pt->bin_addr = k7_nvt_le32(fw + pos + 8);
+			pt->crc = k7_nvt_le32(fw + pos + 12);
+		}
+
+		if ((u64)pt->bin_addr + pt->size > fwsize) {
+			dev_err(ts->dev, "fw part %d out of range: 0x%x+0x%x > 0x%zx\n",
+				list, pt->bin_addr, pt->size, fwsize);
+			return -EINVAL;
+		}
+		dev_dbg(ts->dev, "fw part %d: bin=0x%x sram=0x%x size=0x%x crc=0x%x\n",
+			list, pt->bin_addr, pt->sram_addr, pt->size, pt->crc);
+	}
+	*nparts = total;
+	return 0;
+}
+
+static int k7_nvt_download_fw(struct k7_nvt_ts *ts)
+{
+	const struct firmware *fw;
+	struct k7_nvt_part parts[K7_NVT_MAX_PARTS];
+	u8 *data = NULL;
+	u8 b[4], val, state = 0;
+	size_t fwsize, marker = 0, len;
+	u32 off;
+	int i, j, ret, nparts = 0;
+
+	ret = request_firmware_direct(&fw, ts->fw_name, ts->dev);
+	if (ret) {
+		dev_err(ts->dev, "request_firmware(%s) failed: %d\n", ts->fw_name, ret);
+		return ret;
+	}
+	fwsize = fw->size;
+	data = kmemdup(fw->data, fwsize, GFP_KERNEL);
+	release_firmware(fw);
+	if (!data)
+		return -ENOMEM;
+
+	for (i = fwsize / 4096; i > 0; i--) {
+		off = i * 4096 - 3;
+		if (!memcmp(data + off, "NVT", 3) || !memcmp(data + off, "MOD", 3)) {
+			marker = i * 4096;
+			break;
+		}
+	}
+	if (!marker) {
+		dev_err(ts->dev, "firmware has no NVT/MOD marker\n");
+		ret = -EINVAL;
+		goto out;
+	}
+	if ((u8)(data[marker - 4096] + data[marker - 4096 + 1]) != 0xff) {
+		dev_err(ts->dev, "bad fw version bytes 0x%02x 0x%02x\n",
+			data[marker - 4096], data[marker - 4096 + 1]);
+		ret = -EINVAL;
+		goto out;
+	}
+
+	ret = k7_nvt_parse_fw(ts, data, fwsize, parts, &nparts);
+	if (ret)
+		goto out;
+
+	/* Reset MCU to bootloader, same sequence as nt36xxx_bootloader_reset(). */
+	val = 0x69;
+	ret = k7_nvt_spi_write(ts, 0x3f0fe, &val, 1);
+	if (ret)
+		goto out;
+	msleep(35);
+	val = 0;
+	ret = k7_nvt_spi_write(ts, 0x3f310, &val, 1);
+	if (ret)
+		goto out;
+	msleep(30);
+
+	/* Phase-2 host download: write each firmware partition to SRAM. */
+	for (i = 0; i < nparts; i++) {
+		u32 written = 0;
+
+		if (!parts[i].size)
+			continue;
+		len = (size_t)parts[i].size + 1;
+		if ((u64)parts[i].bin_addr + len > fwsize) {
+			dev_err(ts->dev, "fw partition %d exceeds blob\n", i);
+			ret = -EINVAL;
+			goto out;
+		}
+		while (written < len) {
+			size_t chunk = min_t(size_t, K7_NVT_FW_CHUNK, len - written);
+
+			ret = k7_nvt_spi_write(ts, parts[i].sram_addr + written,
+					       data + parts[i].bin_addr + written, chunk);
+			if (ret) {
+				dev_err(ts->dev, "fw write part %d off %u failed: %d\n",
+					i, written, ret);
+				goto out;
+			}
+			written += chunk;
+		}
+	}
+
+	/* ILM descriptor: sram addr @0x3f128, length @0x3f118, crc @0x3f100 */
+	k7_nvt_put_le(b, parts[0].sram_addr, 3);
+	ret = k7_nvt_spi_write(ts, 0x3f128, b, 3);
+	if (!ret) {
+		k7_nvt_put_le(b, parts[0].size, 3);
+		ret = k7_nvt_spi_write(ts, 0x3f118, b, 3);
+	}
+	if (!ret) {
+		k7_nvt_put_le(b, parts[0].crc, 4);
+		ret = k7_nvt_spi_write(ts, 0x3f100, b, 4);
+	}
+	/* DLM descriptor: sram addr @0x3f12c, length @0x3f130, crc @0x3f104 */
+	if (!ret) {
+		k7_nvt_put_le(b, parts[1].sram_addr, 3);
+		ret = k7_nvt_spi_write(ts, 0x3f12c, b, 3);
+	}
+	if (!ret) {
+		k7_nvt_put_le(b, parts[1].size, 3);
+		ret = k7_nvt_spi_write(ts, 0x3f130, b, 3);
+	}
+	if (!ret) {
+		k7_nvt_put_le(b, parts[1].crc, 4);
+		ret = k7_nvt_spi_write(ts, 0x3f104, b, 4);
+	}
+	if (ret)
+		goto out;
+
+	/* Enable bootloader CRC check (0x3f30e bit7). */
+	ret = k7_nvt_spi_read(ts, 0x3f30e, &val, 1);
+	if (ret)
+		goto out;
+	val |= 0x80;
+	ret = k7_nvt_spi_write(ts, 0x3f30e, &val, 1);
+	if (ret)
+		goto out;
+
+	/* Clear RESET_COMPLETE event, then send HOST_CMD 0xae. */
+	val = 0;
+	ret = k7_nvt_spi_write(ts, 0x21c60, &val, 1);
+	if (ret)
+		goto out;
+	val = 0xae;
+	ret = k7_nvt_spi_write(ts, 0x21c50, &val, 1);
+	if (ret)
+		goto out;
+
+	/* Boot ready bit. */
+	val = 1;
+	ret = k7_nvt_spi_write(ts, 0x3f10d, &val, 1);
+	if (ret)
+		goto out;
+	usleep_range(10000, 11000);
+
+	/* Wait for the FW to reach INIT..NORMAL_RUN state. */
+	for (i = 0; i < 50; i++) {
+		u8 st[6];
+
+		ret = k7_nvt_spi_read(ts, 0x21c60, st, sizeof(st));
+		if (!ret && st[1] >= 0xa0 && st[1] <= 0xaf) {
+			state = st[1];
+			break;
+		}
+		usleep_range(10000, 11000);
+	}
+	if (i == 50) {
+		dev_err(ts->dev, "firmware reset state timeout (last ret=%d)\n", ret);
+		ret = -EBUSY;
+		goto out;
+	}
+
+	/* Dump FWINO event for the log. */
+	memset(b, 0, sizeof(b));
+	ret = k7_nvt_spi_read(ts, 0x21c78, b, sizeof(b));
+	dev_info(ts->dev, "Novatek firmware loaded: state=0x%02x fwinfo=%02x %02x %02x %02x (ret=%d)\n",
+		 state, b[0], b[1], b[2], b[3], ret);
+	ret = 0;
+out:
+	kfree(data);
+	return ret;
+}
+
 static int k7_nvt_init_chip(struct k7_nvt_ts *ts)
 {
 	u8 id[16] = { 0 };
@@ -285,6 +538,13 @@ static int k7_nvt_init_chip(struct k7_nvt_ts *ts)
 			dev_warn(ts->dev, "Novatek chip ID is not the expected 72 66 03 family\n");
 	}
 
+	/* Our ID read leaves the MCU in bootloader: load NT36672C firmware. */
+	if (ts->fw_name[0]) {
+		ret = k7_nvt_download_fw(ts);
+		if (ret)
+			dev_warn(ts->dev, "Novatek firmware download failed: %d (touch may stay in bootloader)\n", ret);
+	}
+
 	/* Snapshot the event buffer: all-zero is normal when no finger is down. */
 	memset(id, 0, sizeof(id));
 	ret = k7_nvt_spi_read(ts, K7_NVT_EVENT_ADDR, id, sizeof(id));
@@ -312,6 +572,12 @@ static int k7_nvt_probe(struct spi_device *spi)
 	ts->spi = spi;
 	ts->dev = dev;
 	ts->irq = spi->irq;
+	strscpy(ts->fw_name, "qcom/nt36672c.bin", sizeof(ts->fw_name));
+	{
+		const char *fw_name = NULL;
+		if (!of_property_read_string(dev->of_node, "firmware-name", &fw_name) && fw_name)
+			strscpy(ts->fw_name, fw_name, sizeof(ts->fw_name));
+	}
 	mutex_init(&ts->lock);
 	spi_set_drvdata(spi, ts);
 
