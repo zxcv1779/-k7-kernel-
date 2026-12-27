@@ -117,6 +117,88 @@ jobs:
               print('drivers/Makefile hooked')
           PY
 
+      - name: SukiSU manual hooks (builtin branch, 4.19 ARM64)
+        if: matrix.sukisu == '1'
+        run: |
+          cd kernel/msm-4.19
+          python3 - <<'PY'
+          import io
+
+          def rd(p):
+              return io.open(p, encoding='utf-8', errors='surrogateescape').read()
+
+          def wr(p, s):
+              io.open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='\n').write(s)
+
+          def insert_after_line(s, marker, after_line, snippet, tag):
+              if tag in s:
+                  print('already hooked:', tag)
+                  return s
+              i = s.find(marker)
+              assert i != -1, 'marker not found: ' + marker + ' for ' + tag
+              j = s.find(after_line, i)
+              assert j != -1, 'anchor not found: ' + after_line + ' for ' + tag
+              k = s.find('\n', j)
+              assert k != -1
+              k += 1
+              s = s[:k] + snippet + s[k:]
+              print('hooked:', tag)
+              return s
+
+          # 1) fs/exec.c -> __do_execve_file (4.19 backported layout)
+          p = 'fs/exec.c'
+          s = rd(p)
+          snip = ('\n#ifdef CONFIG_KSU\n'
+                  '\textern int ksu_handle_execveat(int *, struct filename **, void *, void *, int *);\n'
+                  '\tksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);\n'
+                  '#endif\n')
+          s = insert_after_line(s, 'static int __do_execve_file(', 'int retval;', snip, 'ksu_handle_execveat')
+          wr(p, s)
+
+          # 2) fs/open.c -> SYSCALL_DEFINE3(faccessat)
+          p = 'fs/open.c'
+          s = rd(p)
+          snip = ('#ifdef CONFIG_KSU\n'
+                  '\textern int ksu_handle_faccessat(int *, const char __user **, int *, int *);\n'
+                  '\tksu_handle_faccessat(&dfd, &filename, &mode, NULL);\n'
+                  '#endif\n')
+          marker = 'SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)'
+          if 'ksu_handle_faccessat' not in s:
+              i = s.find(marker)
+              assert i != -1, 'faccessat syscall marker missing'
+              b = s.find('{', i)
+              assert b != -1
+              k = s.find('\n', b) + 1
+              s = s[:k] + snip + s[k:]
+              wr(p, s)
+              print('hooked: ksu_handle_faccessat')
+          else:
+              print('already hooked: ksu_handle_faccessat')
+
+          # 3) fs/stat.c -> SYSCALL_DEFINE4(newfstatat) and 32-bit fstatat64
+          p = 'fs/stat.c'
+          s = rd(p)
+          snip64 = ('\n#ifdef CONFIG_KSU\n'
+                    '\textern int ksu_handle_stat(int *, const char __user **, int *);\n'
+                    '\tksu_handle_stat(&dfd, &filename, &flag);\n'
+                    '#endif\n')
+          s = insert_after_line(s, 'SYSCALL_DEFINE4(newfstatat, int, dfd, const char __user *, filename,', 'int error;', snip64, 'ksu_handle_stat/newfstatat')
+          if 'SYSCALL_DEFINE4(fstatat64,' in s and 'ksu_handle_stat/fstatat64' not in s:
+              s = insert_after_line(s, 'SYSCALL_DEFINE4(fstatat64,', 'int error;', snip64, 'ksu_handle_stat/fstatat64')
+          wr(p, s)
+
+          # 4) kernel/reboot.c -> SYSCALL_DEFINE4(reboot) supercall entry
+          p = 'kernel/reboot.c'
+          s = rd(p)
+          snip = ('\n#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_KPROBES_KSUD)\n'
+                  '\textern int ksu_handle_sys_reboot(int, int, unsigned int, void __user **);\n'
+                  '\tksu_handle_sys_reboot(magic1, magic2, cmd, &arg);\n'
+                  '#endif\n')
+          s = insert_after_line(s, 'SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,', 'int ret = 0;', snip, 'ksu_handle_sys_reboot')
+          wr(p, s)
+          PY
+          grep -n 'ksu_handle_' fs/exec.c fs/open.c fs/stat.c kernel/reboot.c
+
       - name: Tree compatibility fixes (4.19 + clang12)
         run: |
           cd kernel/msm-4.19
@@ -277,7 +359,7 @@ jobs:
             LD=aarch64-linux-gnu-ld "CC=$CCVAL" AS=aarch64-linux-gnu-as CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- HOSTCC=gcc HOSTCXX=g++ 2>&1 | tail -6 || rc=$?
           SZ=$(readelf -S --wide /tmp/probe/p.ko 2>/dev/null | awk '/this_module/ {print $6}')
-          echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832 (0x340)"
+          echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832"
           echo "OUR_THIS_MODULE_SIZE=${SZ:-UNKNOWN} STOCK=832" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build kernel
