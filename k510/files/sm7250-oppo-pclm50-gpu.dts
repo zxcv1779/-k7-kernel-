@@ -17,6 +17,7 @@
 		     "qcom,lito", "qcom,mtp";
 	qcom,msm-id = <0x190 0x20000>, <0x1b8 0x20000>;
 	qcom,board-id = <0 0>;
+	oplus,dtsi_no = <19125>;
 	chassis-type = "handset";
 
 	chosen {
