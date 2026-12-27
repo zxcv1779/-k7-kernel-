@@ -57827,7 +57827,7 @@ ffff800010f90038 d __func__.2
 ffff800010f90050 d __func__.1
 ffff800010f90060 d __param_str_initcall_debug
 ffff800010f90070 D linux_proc_banner
-ffff800010f90108 D linux_banner
+ffff800010f90100 D linux_banner
 ffff800010f91000 D __entry_tramp_data_start
 ffff800010f91000 d __entry_tramp_data_vectors
 ffff800010f91008 d __entry_tramp_data___sdei_asm_handler
