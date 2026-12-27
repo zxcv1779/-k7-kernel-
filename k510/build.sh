@@ -148,6 +148,24 @@ if [ -f "$KOUT/arch/arm64/boot/Image" ] && [ -f "$KOUT/arch/arm64/boot/dts/qcom/
   else
     say "WARN: boot-gpu.img skipped (missing ${K7_GPU_DTB})"
   fi
+
+  # K7 ABL requires a valid AVB footer; without it fastboot returns Load Error.
+  say "== [7b/8] AVB hash footer (boot-avb.img / boot-gpu-avb.img) =="
+  git clone -q --depth 1 --branch lineage-22.2 https://github.com/LineageOS/android_external_avb.git /tmp/avb || true
+  openssl genrsa -out /tmp/k7_avb_key.pem 2048 >/dev/null 2>&1 || true
+  if [ ! -f /tmp/avb/avbtool.py ] || [ ! -s /tmp/k7_avb_key.pem ]; then
+    say "FATAL: avbtool or key missing"
+    exit 1
+  fi
+  for pair in "boot.img:boot-avb.img" "boot-gpu.img:boot-gpu-avb.img"; do
+    src="${pair%%:*}"; dst="${pair##*:}"
+    [ -f "$src" ] || continue
+    cp -f "$src" "$dst"
+    python3 -c "import struct; p='${dst}'; b=bytearray(open(p,'rb').read()); b[44:48]=struct.pack('<I',0x18000179); open(p,'wb').write(b)"
+    python3 /tmp/avb/avbtool.py add_hash_footer --image "$dst" --partition_size 100663296 --partition_name boot --key /tmp/k7_avb_key.pem --algorithm SHA256_RSA2048 2>&1 | tee -a "$SUMMARY" || true
+    ls -l "$dst" 2>&1 | tee -a "$SUMMARY" || true
+    python3 -c "import sys; d=open('${dst}','rb').read(); print('${dst} AVBf_magic=', d[-64:-60], 'size=', len(d), 'osv=', hex(int.from_bytes(d[44:48],'little'))); sys.exit(0 if d[-64:-60]==b'AVBf' else 1)" | tee -a "$SUMMARY" || { say "FATAL: ${dst} missing AVB footer"; exit 1; }
+  done
 else
   say "WARN: boot.img skipped (missing Image/dtb/initramfs)"
 fi
@@ -159,7 +177,7 @@ cp "$KOUT/arch/arm64/boot/dts/qcom/${K7_GPU_DTB}" art/ 2>/dev/null || true
 cp "$KOUT/.config" art/config.txt 2>/dev/null || true
 cp "$KOUT/System.map" art/ 2>/dev/null || true
 cp "$KOUT/Module.symvers" art/ 2>/dev/null || true
-cp initramfs.cpio.gz boot.img boot-gpu.img fbkbd art/ 2>/dev/null || true
+cp initramfs.cpio.gz boot.img boot-gpu.img boot-avb.img boot-gpu-avb.img fbkbd art/ 2>/dev/null || true
 ls -la art | tee -a "$SUMMARY"
 
 if [ -f art/Image ] && [ -f "art/${K7_DTB}" ] && [ -f art/boot.img ]; then

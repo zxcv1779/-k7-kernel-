@@ -61,6 +61,9 @@ jobs:
           grep -n "k7_nvt_download_fw" k510/files/nt36672c_k7.c
           grep -n "firmware-name" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
           grep -n "CONFIG_FW_LOADER" k510/k7-510.fragment
+          grep -n "qcom,msm-id" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
+          grep -n "qcom,board-id" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
+          grep -nE "CONFIG_PSTORE(=|_RAM=|_CONSOLE=|_PMSG=)y" k510/k7-510.fragment || true
           ls -l k510/firmware/nt36672c.bin k510/firmware/a650_sqe.fw k510/firmware/a650_gmu.bin
           echo "76fe35cf53a2e673bf38d983c0af6db4d405d5c6d67ae41b129f2def470f8838  k510/firmware/nt36672c.bin" | sha256sum -c -
       - name: Restore ccache
