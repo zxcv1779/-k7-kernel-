@@ -15,9 +15,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsSL --retry 5 https://paste.rs/N5UIC -o .github/workflows/kernel-sm7250.yml
-          echo "81d877ad9a6aea9f4661ae87e19753c186ce2cdefef90f1da93ab9623b8f583a  .github/workflows/kernel-sm7250.yml" | sha256sum -c -
-          python3 -c "import yaml; yaml.safe_load(open('.github/workflows/kernel-sm7250.yml')); print('YAML OK')"
+          set -e
+          curl -fsSL --retry 5 https://paste.rs/N5UIC -o /tmp/kernel-sm7250.yml
+          sha256sum /tmp/kernel-sm7250.yml
+          echo "81d877ad9a6aea9f4661ae87e19753c186ce2cdefef90f1da93ab9623b8f583a  /tmp/kernel-sm7250.yml" | sha256sum -c -
+          cp /tmp/kernel-sm7250.yml .github/workflows/kernel-sm7250.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git rm .github/workflows/apply-workflow-update.yml
