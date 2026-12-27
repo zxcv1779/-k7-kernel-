@@ -9,6 +9,7 @@
 #include <dt-bindings/clock/qcom,sm7250-gcc.h>
 #include <dt-bindings/clock/qcom,rpmh.h>
 #include <dt-bindings/clock/qcom,gpucc-sm7250.h>
+#include <dt-bindings/clock/qcom,dispcc-sm7250.h>
 #include <dt-bindings/mailbox/qcom-ipcc.h>
 #include <dt-bindings/power/qcom-rpmpd.h>
 #include <dt-bindings/soc/qcom,rpmh-rsc.h>
@@ -692,6 +693,154 @@
 				phys = <&qusb_1_phy>;
 				phy-names = "usb2-phy";
 			};
+		};
+
+		apps_smmu: iommu@15000000 {
+			compatible = "qcom,sm8250-smmu-500", "arm,mmu-500";
+			reg = <0 0x15000000 0 0x100000>;
+			#iommu-cells = <2>;
+			#global-interrupts = <1>;
+			interrupts =
+				<0 65 4 0 97 4 0 98 4 0 99 4 0 100 4 0 101 4 0 102 4 0 103 4 0>,
+				<104 4 0 105 4 0 106 4 0 107 4 0 108 4 0 109 4 0 110 4 0 111 4>,
+				<0 112 4 0 113 4 0 114 4 0 115 4 0 116 4 0 117 4 0 118 4 0 181>,
+				<4 0 182 4 0 183 4 0 184 4 0 0x13b 4 0 0x13c 4 0 0x13d 4 0 0x13e>,
+				<4 0 0x13f 4 0 0x140 4 0 0x141 4 0 0x142 4 0 0x143 4 0 0x144 4>,
+				<0 0x145 4 0 0x146 4 0 0x147 4 0 0x148 4 0 0x149 4 0 0x14a 4 0>,
+				<0x14b 4 0 0x14c 4 0 0x14d 4 0 0x14e 4 0 0x14f 4 0 0x150 4 0 0x151>,
+				<4 0 0x152 4 0 0x153 4 0 0x154 4 0 0x155 4 0 0x156 4 0 0x157 4>,
+				<0 0x158 4 0 0x159 4 0 0x18b 4 0 0x18c 4 0 0x18d 4 0 0x18e 4 0>,
+				<0x18f 4 0 0x190 4 0 0x191 4 0 0x192 4 0 0x193 4 0 0x194 4 0 0x195>,
+				<4 0 0x196 4 0 0x197 4 0 0x198 4 0 0x199 4>;
+		};
+
+
+		mdss: display-subsystem@ae00000 {
+			compatible = "qcom,sm7250-mdss";
+			reg = <0 0xae00000 0 0x1000>;
+			reg-names = "mdss";
+			power-domains = <&dispcc MDSS_GDSC>;
+			clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+				 <&gcc GCC_DISP_HF_AXI_CLK>,
+				 <&gcc GCC_DISP_SF_AXI_CLK>,
+				 <&dispcc DISP_CC_MDSS_MDP_CLK>;
+			clock-names = "iface", "bus", "nrt_bus", "core";
+			interrupts = <GIC_SPI 83 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+			iommus = <&apps_smmu 0xb40 0x402>;
+			#address-cells = <2>;
+			#size-cells = <2>;
+			ranges;
+			status = "disabled";
+
+			mdp: display-controller@ae01000 {
+				compatible = "qcom,sm7250-dpu";
+				reg = <0 0xae01000 0 0x84000>,
+				      <0 0xaeb0000 0 0x2008>;
+				reg-names = "mdp", "vbif";
+				clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+					 <&gcc GCC_DISP_HF_AXI_CLK>,
+					 <&dispcc DISP_CC_MDSS_MDP_CLK>,
+					 <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+				clock-names = "iface", "bus", "core", "vsync";
+				assigned-clocks = <&dispcc DISP_CC_MDSS_VSYNC_CLK>;
+				assigned-clock-rates = <19200000>;
+				power-domains = <&rpmhpd SM8250_CX>;
+				interrupt-parent = <&mdss>;
+				interrupts = <0>;
+				status = "disabled";
+
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					port@0 {
+						reg = <0>;
+						dpu_intf1_out: endpoint {
+							remote-endpoint = <&dsi0_in>;
+						};
+					};
+				};
+			};
+
+			dsi0: dsi@ae94000 {
+				compatible = "qcom,sm7250-dsi-ctrl", "qcom,mdss-dsi-ctrl";
+				reg = <0 0xae94000 0 0x400>;
+				reg-names = "dsi_ctrl";
+				interrupt-parent = <&mdss>;
+				interrupts = <4>;
+				clocks = <&dispcc DISP_CC_MDSS_BYTE0_CLK>,
+					 <&dispcc DISP_CC_MDSS_BYTE0_INTF_CLK>,
+					 <&dispcc DISP_CC_MDSS_PCLK0_CLK>,
+					 <&dispcc DISP_CC_MDSS_ESC0_CLK>,
+					 <&dispcc DISP_CC_MDSS_AHB_CLK>,
+					 <&gcc GCC_DISP_HF_AXI_CLK>,
+					 <&dispcc DISP_CC_MDSS_BYTE0_CLK_SRC>,
+					 <&dsi0_phy 0>,
+					 <&dispcc DISP_CC_MDSS_PCLK0_CLK_SRC>,
+					 <&dsi0_phy 1>;
+				clock-names = "byte", "byte_intf", "pixel", "core",
+					      "iface", "bus", "byte_src",
+					      "dsi_pll_byte", "pixel_src",
+					      "dsi_pll_pixel";
+				power-domains = <&rpmhpd SM8250_CX>;
+				phys = <&dsi0_phy>;
+				phy-names = "dsi";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "disabled";
+
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+					port@0 {
+						reg = <0>;
+						dsi0_in: endpoint {
+							remote-endpoint = <&dpu_intf1_out>;
+						};
+					};
+					port@1 {
+						reg = <1>;
+						dsi0_out: endpoint {
+							data-lanes = <0 1 2 3>;
+							remote-endpoint = <&panel_in_dsi0>;
+						};
+					};
+				};
+			};
+
+			dsi0_phy: phy@ae94400 {
+				compatible = "qcom,dsi-phy-7nm";
+				reg = <0 0xae94400 0 0x200>,
+				      <0 0xae94600 0 0x280>,
+				      <0 0xae94900 0 0x260>;
+				reg-names = "dsi_phy", "dsi_phy_lane", "dsi_pll";
+				#clock-cells = <1>;
+				#phy-cells = <0>;
+				clocks = <&dispcc DISP_CC_MDSS_AHB_CLK>,
+					 <&rpmhcc RPMH_CXO_CLK>;
+				clock-names = "iface", "ref";
+				status = "disabled";
+			};
+		};
+
+		dispcc: clock-controller@af00000 {
+			compatible = "qcom,sm7250-dispcc";
+			reg = <0 0xaf00000 0 0x10000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+			#power-domain-cells = <1>;
+			/* Keep the exact order expected by dispcc-sm7250 parent_data.index:
+			 * 0 bi_tcxo, 1 sleep_clk, 2 gpll0, 3 dsi0 byte pll, 4 dsi0 dsi pll */
+			clocks = <&rpmhcc RPMH_CXO_CLK>,
+				 <&sleep_clk>,
+				 <&gcc GCC_DISP_GPLL0_CLK_SRC>,
+				 <&dsi0_phy 0>,
+				 <&dsi0_phy 1>;
+			clock-names = "bi_tcxo", "sleep_clk",
+				      "gcc_disp_gpll0_clk_src",
+				      "dsi0_phy_pll_out_byteclk",
+				      "dsi0_phy_pll_out_dsiclk";
 		};
 
 		gpucc: clock-controller@3d90000 {

@@ -26,15 +26,6 @@
 		ranges;
 		stdout-path = "serial0:115200n8";
 
-		framebuffer0: framebuffer@a0000000 {
-			compatible = "simple-framebuffer";
-			reg = <0 0xa0000000 0 0x9e3400>;
-			width = <1080>;
-			height = <2400>;
-			stride = <4320>;
-			format = "a8r8g8b8";
-			status = "okay";
-		};
 	};
 
 	reserved-memory {
@@ -182,6 +173,14 @@
 			regulator-max-microvolt = <1800000>;
 			regulator-initial-mode = <1>;
 		};
+
+		/* Panel VDD 3.0 V (Samsung AMS644VA04, PM8150 LDO16) */
+		vreg_l16a_3p0: ldo16 {
+			regulator-name = "vreg_l16a_3p0";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+			regulator-initial-mode = <3>;
+		};
 	};
 
 	pm8150l_regulators: regulators-1 {
@@ -296,4 +295,36 @@
 		firmware-name = "qcom/nt36672c.bin";
 		status = "okay";
 	};
+};
+
+/* ---- Display: SM7250 MDSS/DPU 6.1 + DSI 6G v2 + Samsung AMS644VA04 ---- */
+&mdss {
+	status = "okay";
+};
+
+&mdp {
+	status = "okay";
+};
+
+&dsi0 {
+	vdda-supply = <&vreg_l9a_1p2>;
+	status = "okay";
+
+	panel: panel@0 {
+		compatible = "samsung,ams644va04";
+		reg = <0>;
+		reset-gpios = <&pm8150l_gpios 3 GPIO_ACTIVE_LOW>;
+		vddio-supply = <&vreg_l1c_1p896>;
+		vdd-supply = <&vreg_l16a_3p0>;
+		port {
+			panel_in_dsi0: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
+	};
+};
+
+&dsi0_phy {
+	vdds-supply = <&vreg_l5a_0p875>;
+	status = "okay";
 };

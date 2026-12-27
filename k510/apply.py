@@ -527,6 +527,207 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t\t.revn = 650,
 \t\t.name = "A650",""")
 
+
+    # ------------------------------------------------------------------ display
+    # SM7250 MDSS/DPU 6.1 + DSI 6G v2 host + 7nm PHY + dispcc + panel backport
+    for dst, src in (
+        ("include/dt-bindings/clock/qcom,dispcc-sm7250.h", "qcom,dispcc-sm7250.h"),
+        ("drivers/clk/qcom/dispcc-sm7250.c", "dispcc-sm7250.c"),
+        ("drivers/gpu/drm/panel/panel-samsung-ams644va04.c", "panel-samsung-ams644va04.c"),
+        ("drivers/gpu/drm/msm/disp/dpu1/dpu_6_1_sm7250.h", "dpu_6_1_sm7250.h"),
+    ):
+        dstp = os.path.join(root, dst)
+        if not os.path.exists(dstp):
+            with open(os.path.join(FILES, src), encoding="utf-8") as f:
+                data = f.read()
+            with open(dstp, "w", encoding="utf-8") as f:
+                f.write(data)
+
+    # clk: SM_DISPCC_7250
+    edit(root, "drivers/clk/qcom/Kconfig", "config SM_GPUCC_8150\n",
+         """config SM_DISPCC_7250
+\ttristate "SM7250 Display Clock Controller"
+\tdepends on SM_GCC_7250
+\tselect QCOM_GDSC
+\thelp
+\t  Support for the display clock controller on SM7250 devices.
+\t  Say Y if you want to support display devices and functionality such
+\t  as splash screen.
+
+config SM_GPUCC_8150
+""")
+    edit(root, "drivers/clk/qcom/Makefile",
+         "obj-$(CONFIG_SM_GPUCC_7250) += gpucc-sm7250.o\n",
+         "obj-$(CONFIG_SM_GPUCC_7250) += gpucc-sm7250.o\n"
+         "obj-$(CONFIG_SM_DISPCC_7250) += dispcc-sm7250.o\n")
+
+    # drm panel: Samsung AMS644VA04 (K7 1080x2400 AMOLED)
+    edit(root, "drivers/gpu/drm/panel/Kconfig", "config DRM_PANEL_SAMSUNG_S6D16D0\n",
+         """config DRM_PANEL_SAMSUNG_AMS644VA04
+\ttristate "Samsung AMS644VA04 AMOLED panel"
+\tdepends on OF
+\tdepends on DRM_MIPI_DSI
+\tdepends on BACKLIGHT_CLASS_DEVICE
+\thelp
+\t  Say Y if you want to enable support for the Samsung AMS644VA04
+\t  1080x2400 AMOLED panel found on OPPO K7 (PCLM50).
+
+config DRM_PANEL_SAMSUNG_S6D16D0
+""")
+    edit(root, "drivers/gpu/drm/panel/Makefile",
+         "obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6D16D0) += panel-samsung-s6d16d0.o\n",
+         "obj-$(CONFIG_DRM_PANEL_SAMSUNG_AMS644VA04) += panel-samsung-ams644va04.o\n"
+         "obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6D16D0) += panel-samsung-s6d16d0.o\n")
+
+    # DPU 6.1 catalog: version + handler
+    edit(root, "drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.h",
+         "#define DPU_HW_VER_600\tDPU_HW_VER(6, 0, 0) /* sm8250 */\n",
+         "#define DPU_HW_VER_600\tDPU_HW_VER(6, 0, 0) /* sm8250 */\n"
+         "#define DPU_HW_VER_610\tDPU_HW_VER(6, 1, 0) /* sm7250 */\n")
+    edit(root, "drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c",
+         "static const struct dpu_mdss_hw_cfg_handler cfg_handler[] = {",
+         "#include \"dpu_6_1_sm7250.h\"\n\n"
+         "static const struct dpu_mdss_hw_cfg_handler cfg_handler[] = {")
+    edit(root, "drivers/gpu/drm/msm/disp/dpu1/dpu_hw_catalog.c",
+         "\t{ .hw_rev = DPU_HW_VER_620, .cfg_init = sc7180_cfg_init},\n",
+         "\t{ .hw_rev = DPU_HW_VER_620, .cfg_init = sc7180_cfg_init},\n"
+         "\t{ .hw_rev = DPU_HW_VER_610, .cfg_init = sm7250_cfg_init},\n")
+
+    # DPU KMS / MDSS
+    edit(root, "drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c",
+         "\t{ .compatible = \"qcom,sc7180-dpu\", },\n",
+         "\t{ .compatible = \"qcom,sc7180-dpu\", },\n"
+         "\t{ .compatible = \"qcom,sm7250-dpu\", },\n")
+    edit(root, "drivers/gpu/drm/msm/disp/dpu1/dpu_mdss.c",
+         "\tcase DPU_HW_VER_620:\n\t\twritel_relaxed(0x1e, dpu_mdss->mmio + UBWC_STATIC);\n\t\tbreak;\n",
+         "\tcase DPU_HW_VER_610:\n"
+         "\tcase DPU_HW_VER_620:\n\t\twritel_relaxed(0x1e, dpu_mdss->mmio + UBWC_STATIC);\n\t\tbreak;\n")
+
+    # msm_drv: KMS_DPU match + child population
+    edit(root, "drivers/gpu/drm/msm/msm_drv.c",
+         "\t    of_device_is_compatible(dev->of_node, \"qcom,sc7180-mdss\")) {\n",
+         "\t    of_device_is_compatible(dev->of_node, \"qcom,sc7180-mdss\") ||\n"
+         "\t    of_device_is_compatible(dev->of_node, \"qcom,sm7250-mdss\")) {\n")
+    edit(root, "drivers/gpu/drm/msm/msm_drv.c",
+         "\t{ .compatible = \"qcom,sc7180-mdss\", .data = (void *)KMS_DPU },\n",
+         "\t{ .compatible = \"qcom,sc7180-mdss\", .data = (void *)KMS_DPU },\n"
+         "\t{ .compatible = \"qcom,sm7250-mdss\", .data = (void *)KMS_DPU },\n")
+
+    # DSI host: optional SM7250 byte/pixel reparent to DSI PHY PLL
+    edit(root, "drivers/gpu/drm/msm/dsi/dsi_host.c",
+         "\tstruct clk *byte_intf_clk;\n",
+         "\tstruct clk *byte_intf_clk;\n"
+         "\tstruct clk *byte_src_mux;\n"
+         "\tstruct clk *byte_pll_clk;\n"
+         "\tstruct clk *pixel_src_mux;\n"
+         "\tstruct clk *pixel_pll_clk;\n")
+    edit(root, "drivers/gpu/drm/msm/dsi/dsi_host.c",
+         """int dsi_clk_init_6g_v2(struct msm_dsi_host *msm_host)
+{
+\tstruct platform_device *pdev = msm_host->pdev;
+\tint ret = 0;
+
+\tmsm_host->byte_intf_clk = msm_clk_get(pdev, "byte_intf");
+\tif (IS_ERR(msm_host->byte_intf_clk)) {
+\t\tret = PTR_ERR(msm_host->byte_intf_clk);
+\t\tpr_err("%s: can't find byte_intf clock. ret=%d\\n",
+\t\t\t__func__, ret);
+\t}
+
+\treturn ret;
+}
+""",
+         """int dsi_clk_init_6g_v2(struct msm_dsi_host *msm_host)
+{
+\tstruct platform_device *pdev = msm_host->pdev;
+\tint ret = 0;
+
+\tmsm_host->byte_intf_clk = msm_clk_get(pdev, "byte_intf");
+\tif (IS_ERR(msm_host->byte_intf_clk)) {
+\t\tret = PTR_ERR(msm_host->byte_intf_clk);
+\t\tpr_err("%s: can't find byte_intf clock. ret=%d\\n",
+\t\t\t__func__, ret);
+\t\treturn ret;
+\t}
+
+\t/*
+\t * SM7250: optional dispcc byte/pixel source muxes and DSI PHY PLL
+\t * outputs.  When present, reparent the muxes to the PHY PLL before
+\t * setting link rates (mirrors downstream/vendor clock tree).
+\t */
+\tmsm_host->byte_src_mux = msm_clk_get(pdev, "byte_src");
+\tif (IS_ERR(msm_host->byte_src_mux)) {
+\t\tif (PTR_ERR(msm_host->byte_src_mux) == -EPROBE_DEFER)
+\t\t\treturn -EPROBE_DEFER;
+\t\tmsm_host->byte_src_mux = NULL;
+\t}
+\tmsm_host->byte_pll_clk = msm_clk_get(pdev, "dsi_pll_byte");
+\tif (IS_ERR(msm_host->byte_pll_clk)) {
+\t\tif (PTR_ERR(msm_host->byte_pll_clk) == -EPROBE_DEFER)
+\t\t\treturn -EPROBE_DEFER;
+\t\tmsm_host->byte_pll_clk = NULL;
+\t}
+\tmsm_host->pixel_src_mux = msm_clk_get(pdev, "pixel_src");
+\tif (IS_ERR(msm_host->pixel_src_mux)) {
+\t\tif (PTR_ERR(msm_host->pixel_src_mux) == -EPROBE_DEFER)
+\t\t\treturn -EPROBE_DEFER;
+\t\tmsm_host->pixel_src_mux = NULL;
+\t}
+\tmsm_host->pixel_pll_clk = msm_clk_get(pdev, "dsi_pll_pixel");
+\tif (IS_ERR(msm_host->pixel_pll_clk)) {
+\t\tif (PTR_ERR(msm_host->pixel_pll_clk) == -EPROBE_DEFER)
+\t\t\treturn -EPROBE_DEFER;
+\t\tmsm_host->pixel_pll_clk = NULL;
+\t}
+
+\treturn ret;
+}
+""")
+    edit(root, "drivers/gpu/drm/msm/dsi/dsi_host.c",
+         """int dsi_link_clk_set_rate_6g(struct msm_dsi_host *msm_host)
+{
+\tint ret;
+
+\tDBG("Set clk rates: pclk=%d, byteclk=%d",
+\t\tmsm_host->mode->clock, msm_host->byte_clk_rate);
+
+\tret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
+""",
+         """int dsi_link_clk_set_rate_6g(struct msm_dsi_host *msm_host)
+{
+\tint ret;
+
+\tDBG("Set clk rates: pclk=%d, byteclk=%d",
+\t\tmsm_host->mode->clock, msm_host->byte_clk_rate);
+
+\t/* SM7250: route byte/pixel source muxes to the DSI PHY PLL outputs */
+\tif (msm_host->byte_src_mux && msm_host->byte_pll_clk) {
+\t\tret = clk_set_parent(msm_host->byte_src_mux,
+\t\t\t\t     msm_host->byte_pll_clk);
+\t\tif (ret)
+\t\t\tpr_warn("%s: failed to reparent byte_src to DSI PLL (%d), continuing\\n",
+\t\t\t\t__func__, ret);
+\t}
+\tif (msm_host->pixel_src_mux && msm_host->pixel_pll_clk) {
+\t\tret = clk_set_parent(msm_host->pixel_src_mux,
+\t\t\t\t     msm_host->pixel_pll_clk);
+\t\tif (ret) {
+\t\t\tpr_err("%s: failed to reparent pixel_src to DSI PLL, %d\\n",
+\t\t\t       __func__, ret);
+\t\t\treturn ret;
+\t\t}
+\t}
+
+\tret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
+""")
+
+    # arm-smmu-qcom: treat sm7250 mdss as a direct (identity) SMMU client like sc7180
+    edit(root, "drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c",
+         "\t{ .compatible = \"qcom,sc7180-mdss\" },\n",
+         "\t{ .compatible = \"qcom,sc7180-mdss\" },\n"
+         "\t{ .compatible = \"qcom,sm7250-mdss\" },\n")
+
+
     print("OK: SM7250 5.10 patches applied to", root)
 
 
