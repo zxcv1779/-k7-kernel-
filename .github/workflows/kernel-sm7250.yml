@@ -304,6 +304,14 @@ jobs:
           '''
               block = block.lstrip('\n')
               s = s.replace(anchor, '\tif (inode) {\n' + block + '\t\t/*\n\t\t * IN_ALL_EVENTS', 1)
+              old_mask = '\t\tu32 mask = mark->mask & IN_ALL_EVENTS;\n\t\tseq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",\n\t\t\t   inode_mark->wd, inode->i_ino, inode->i_sb->s_dev,\n\t\t\t   mask, mark->ignored_mask);'
+              new_mask = '\t\tseq_printf(m, "inotify wd:%x ino:%lx sdev:%x mask:%x ignored_mask:%x ",\n\t\t\t   inode_mark->wd, inode->i_ino, inode->i_sb->s_dev,\n\t\t\t   mark->mask & IN_ALL_EVENTS, mark->ignored_mask);'
+              if old_mask in s:
+                  s = s.replace(old_mask, new_mask, 1)
+                  print('[+] fdinfo: inlined mask for gnu89 (no mid-block declaration)')
+              elif new_mask not in s:
+                  raise SystemExit('fdinfo mask block not found for gnu89 fix')
+              assert 'u32 mask = mark->mask & IN_ALL_EVENTS;' not in s
               fdinfo.write_text(s, encoding='utf-8', newline='\n')
               print('[+] fs/notify/fdinfo.c: inserted SUSFS inotify spoof block (OPPO 4.19.157 adaptation)')
           else:
