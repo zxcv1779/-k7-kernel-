@@ -157,6 +157,15 @@ jobs:
             done < ../k7-mainline.fragment
           fi
           make O="$KOUT" ARCH=arm64 olddefconfig
+          # 断言关键驱动必须是内置 =y（不能变成 =m；initramfs 不含 .ko）
+          for c in CONFIG_DRM_MSM=y CONFIG_DRM_FBDEV_EMULATION=y CONFIG_FRAMEBUFFER_CONSOLE=y CONFIG_DRM_PANEL_SAMSUNG_AMS644VA04=y CONFIG_TOUCHSCREEN_GOODIX_GT9886=y CONFIG_USB_CONFIGFS_ACM=y CONFIG_USB_CONFIGFS_ECM=y CONFIG_QCOM_LLCC=y CONFIG_QCOM_OCMEM=y; do
+            if ! grep -qx "$c" "$KOUT/.config"; then
+              echo "::error::KEY_CONFIG_NOT_BUILTIN $c"
+              grep "^${c%%=*}=" "$KOUT/.config" || echo "${c%%=*} absent"
+              exit 1
+            fi
+          done
+          echo "KEY CONFIG ASSERT: all built-in =y OK"
           echo "========== KEY CONFIG =========="
           grep -E 'CONFIG_ARM64=|CONFIG_ARCH_QCOM=|CONFIG_SERIAL_QCOM_GENI|CONFIG_USB_DWC3_QCOM|CONFIG_USB_CONFIGFS=|CONFIG_USB_CONFIGFS_ACM|CONFIG_USB_CONFIGFS_ECM|CONFIG_DEVTMPFS=|LOCALVERSION=' "$KOUT/.config" || true
 
@@ -307,7 +316,7 @@ jobs:
           test -f art/boot.img || { echo "::error::BOOTIMG_MISSING"; exit 1; }
           echo "OK: Image + K7 dtb + boot.img + fbkbd 已产出"
 
-      - name: 回传 CI 日志到 ci-artifacts 分支（失败也做）
+      - name: 回传 CI 日志到 ci-k7-artifacts 分支（失败也做）
         if: always()
         continue-on-error: true
         run: |
@@ -320,4 +329,4 @@ jobs:
           ls -l ci-artifacts/ 2>/dev/null || true
           git add -f ci-artifacts 2>/dev/null || true
           git -c user.name=ci -c user.email=ci@local commit -m "ci: build logs/artifacts run ${{ github.run_number }}" || true
-          git push -f origin HEAD:refs/heads/ci-artifacts
+          git push -f origin HEAD:refs/heads/ci-k7-artifacts
