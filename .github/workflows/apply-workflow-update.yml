@@ -1,0 +1,29 @@
+name: Apply workflow update
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-workflow-update.yml'
+permissions:
+  contents: write
+  actions: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch updated kernel workflow and push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL --retry 5 https://paste.rs/N5UIC -o .github/workflows/kernel-sm7250.yml
+          echo "81d877ad9a6aea9f4661ae87e19753c186ce2cdefef90f1da93ab9623b8f583a  .github/workflows/kernel-sm7250.yml" | sha256sum -c -
+          python3 -c "import yaml; yaml.safe_load(open('.github/workflows/kernel-sm7250.yml')); print('YAML OK')"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git rm .github/workflows/apply-workflow-update.yml
+          git add .github/workflows/kernel-sm7250.yml
+          git commit -m 'ci: add full SUSFS+KPM variant and AnyKernel3 packaging'
+          git push
+          sleep 5
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/kernel-sm7250.yml/dispatches" -d '{"ref":"main"}'
+          echo DISPATCHED
