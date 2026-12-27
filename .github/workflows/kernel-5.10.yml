@@ -66,6 +66,24 @@ jobs:
           grep -nE "CONFIG_PSTORE(=|_RAM=|_CONSOLE=|_PMSG=)y" k510/k7-510.fragment || true
           ls -l k510/firmware/nt36672c.bin k510/firmware/a650_sqe.fw k510/firmware/a650_gmu.bin
           echo "76fe35cf53a2e673bf38d983c0af6db4d405d5c6d67ae41b129f2def470f8838  k510/firmware/nt36672c.bin" | sha256sum -c -
+      - name: Apply K7 DTS project ID + AVB RSA4096 fixes
+        run: |
+          set -e
+          python3 - <<'PY'
+          for p in ('k510/files/sm7250-oppo-pclm50.dts','k510/files/sm7250-oppo-pclm50-gpu.dts'):
+              s = open(p).read()
+              assert 'qcom,board-id = <0 0>;' in s
+              if 'oplus,dtsi_no' not in s:
+                  s = s.replace('qcom,board-id = <0 0>;', 'qcom,board-id = <0 0>;\n\toplus,dtsi_no = <19125>;', 1)
+                  open(p, 'w').write(s)
+          b = open('k510/build.sh').read()
+          b = b.replace('openssl genrsa -out /tmp/k7_avb_key.pem 2048', 'openssl genrsa -out /tmp/k7_avb_key.pem 4096')
+          b = b.replace('--algorithm SHA256_RSA2048', '--algorithm SHA256_RSA4096')
+          open('k510/build.sh', 'w').write(b)
+          PY
+          grep -n "oplus,dtsi_no" k510/files/sm7250-oppo-pclm50*.dts
+          grep -nE "genrsa.*4096|SHA256_RSA4096" k510/build.sh
+
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
