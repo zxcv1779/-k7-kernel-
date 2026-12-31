@@ -94,8 +94,8 @@ jobs:
       - name: Build Linux 5.10 LTS (Image + dtb + initramfs + boot.img)
         run: |
           set -e
-          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/apply.py https://aka.doubaocdn.com/s/ObZXhmBRDB
-          echo "9db6b4f64e5488c2920059b98f08af6b7646fc3535718c878123dc73380db003  k510/apply.py" | sha256sum -c -
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/apply.py https://aka.doubaocdn.com/s/4dFlusAVl8
+          echo "cfcfacdb7abba8221d75de7cca195937fb4312b082b71f9d57974e1482fa86cf  k510/apply.py" | sha256sum -c -
           bash k510/build.sh
       - name: Save ccache
         if: always()
