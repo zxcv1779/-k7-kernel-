@@ -286,28 +286,28 @@ DEFINE_CLK_RPMH_ARC(sm7250, qlink, qlink_ao, "qphy.lvl", 0x1, 4);
     edit(root, "drivers/clk/qcom/clk-rpmh.c",
          "static struct clk_hw *sm8150_rpmh_clocks[] = {",
          """static struct clk_hw *sm7250_rpmh_clocks[] = {
-	[RPMH_CXO_CLK]		= &sm7250_bi_tcxo.hw,
-	[RPMH_CXO_CLK_A]	= &sm7250_bi_tcxo_ao.hw,
-	[RPMH_LN_BB_CLK2]	= &sm7250_ln_bb_clk2.hw,
-	[RPMH_LN_BB_CLK2_A]	= &sm7250_ln_bb_clk2_ao.hw,
-	[RPMH_LN_BB_CLK3]	= &sm7250_ln_bb_clk3.hw,
-	[RPMH_LN_BB_CLK3_A]	= &sm7250_ln_bb_clk3_ao.hw,
-	[RPMH_RF_CLK1]		= &sm7250_rf_clk1.hw,
-	[RPMH_RF_CLK1_A]	= &sm7250_rf_clk1_ao.hw,
-	[RPMH_RF_CLK2]		= &sm7250_rf_clk2.hw,
-	[RPMH_RF_CLK2_A]	= &sm7250_rf_clk2_ao.hw,
-	[RPMH_RF_CLK3]		= &sm7250_rf_clk3.hw,
-	[RPMH_RF_CLK3_A]	= &sm7250_rf_clk3_ao.hw,
-	[RPMH_RF_CLK4]		= &sm7250_rf_clk4.hw,
-	[RPMH_RF_CLK4_A]	= &sm7250_rf_clk4_ao.hw,
-	[RPMH_IPA_CLK]		= &sm7250_ipa.hw,
-	[RPMH_QLINK_CLK]	= &sm7250_qlink.hw,
-	[RPMH_QLINK_CLK_A]	= &sm7250_qlink_ao.hw,
+\t[RPMH_CXO_CLK]\t\t= &sm7250_bi_tcxo.hw,
+\t[RPMH_CXO_CLK_A]\t= &sm7250_bi_tcxo_ao.hw,
+\t[RPMH_LN_BB_CLK2]\t= &sm7250_ln_bb_clk2.hw,
+\t[RPMH_LN_BB_CLK2_A]\t= &sm7250_ln_bb_clk2_ao.hw,
+\t[RPMH_LN_BB_CLK3]\t= &sm7250_ln_bb_clk3.hw,
+\t[RPMH_LN_BB_CLK3_A]\t= &sm7250_ln_bb_clk3_ao.hw,
+\t[RPMH_RF_CLK1]\t\t= &sm7250_rf_clk1.hw,
+\t[RPMH_RF_CLK1_A]\t= &sm7250_rf_clk1_ao.hw,
+\t[RPMH_RF_CLK2]\t\t= &sm7250_rf_clk2.hw,
+\t[RPMH_RF_CLK2_A]\t= &sm7250_rf_clk2_ao.hw,
+\t[RPMH_RF_CLK3]\t\t= &sm7250_rf_clk3.hw,
+\t[RPMH_RF_CLK3_A]\t= &sm7250_rf_clk3_ao.hw,
+\t[RPMH_RF_CLK4]\t\t= &sm7250_rf_clk4.hw,
+\t[RPMH_RF_CLK4_A]\t= &sm7250_rf_clk4_ao.hw,
+\t[RPMH_IPA_CLK]\t\t= &sm7250_ipa.hw,
+\t[RPMH_QLINK_CLK]\t= &sm7250_qlink.hw,
+\t[RPMH_QLINK_CLK_A]\t= &sm7250_qlink_ao.hw,
 };
 
 static const struct clk_rpmh_desc clk_rpmh_sm7250 = {
-	.clks = sm7250_rpmh_clocks,
-	.num_clks = ARRAY_SIZE(sm7250_rpmh_clocks),
+\t.clks = sm7250_rpmh_clocks,
+\t.num_clks = ARRAY_SIZE(sm7250_rpmh_clocks),
 };
 
 static struct clk_hw *sm8150_rpmh_clocks[] = {""")
@@ -342,20 +342,20 @@ static struct clk_hw *sm8150_rpmh_clocks[] = {""")
     edit(root, "drivers/soc/qcom/rpmhpd.c", "/* SC7180 RPMH powerdomains */",
          """/* SM7250 (lito) RPMH powerdomains */
 static struct rpmhpd *sm7250_rpmhpds[] = {
-	[SM7250_CX] = &sdm845_cx,
-	[SM7250_CX_AO] = &sdm845_cx_ao,
-	[SM7250_EBI] = &sdm845_ebi,
-	[SM7250_GFX] = &sdm845_gfx,
-	[SM7250_LCX] = &sdm845_lcx,
-	[SM7250_LMX] = &sdm845_lmx,
-	[SM7250_MSS] = &sdm845_mss,
-	[SM7250_MX] = &sdm845_mx,
-	[SM7250_MX_AO] = &sdm845_mx_ao,
+\t[SM7250_CX] = &sdm845_cx,
+\t[SM7250_CX_AO] = &sdm845_cx_ao,
+\t[SM7250_EBI] = &sdm845_ebi,
+\t[SM7250_GFX] = &sdm845_gfx,
+\t[SM7250_LCX] = &sdm845_lcx,
+\t[SM7250_LMX] = &sdm845_lmx,
+\t[SM7250_MSS] = &sdm845_mss,
+\t[SM7250_MX] = &sdm845_mx,
+\t[SM7250_MX_AO] = &sdm845_mx_ao,
 };
 
 static const struct rpmhpd_desc sm7250_desc = {
-	.rpmhpds = sm7250_rpmhpds,
-	.num_pds = ARRAY_SIZE(sm7250_rpmhpds),
+\t.rpmhpds = sm7250_rpmhpds,
+\t.num_pds = ARRAY_SIZE(sm7250_rpmhpds),
 };
 
 /* SC7180 RPMH powerdomains */""")
@@ -719,6 +719,44 @@ config DRM_PANEL_SAMSUNG_S6D16D0
 \t}
 
 \tret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
+""")
+
+    edit(root, "drivers/gpu/drm/msm/dsi/dsi_host.c",
+         "\tret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);\n",
+         """\t/*
+\t * SM7250 DSI PHY: dsi0_phy_pll_out_dsiclk comes from pclk_mux
+\t * (bit_clk by default) divided by div_7_4.  The bootloader does
+\t * not leave a rate that matches clk_pixel_ops' 3/8,2/9,4/9,1/1
+\t * fractions, so clk_set_rate(pixel_clk) returns -EINVAL.
+\t * Force the PHY pixel mux to bit_clk (= byte_clk*8 = pclk*6 for
+\t * 4-lane RGB888) and divide it by 6 to produce pclk exactly,
+\t * then let dispcc PCLK0 RCG pass it through at 1/1.
+\t */
+\tif (msm_host->pixel_pll_clk) {
+\t\tstruct clk *pclk_mux = clk_get_parent(msm_host->pixel_pll_clk);
+\t\tstruct clk *bit_clk = msm_host->byte_pll_clk ?
+\t\t\tclk_get_parent(msm_host->byte_pll_clk) : NULL;
+
+\t\tif (pclk_mux && bit_clk) {
+\t\t\tret = clk_set_parent(pclk_mux, bit_clk);
+\t\t\tif (ret)
+\t\t\t\tpr_err("%s: failed to select bit_clk for dsiclk, %d\\n",
+\t\t\t\t       __func__, ret);
+\t\t}
+\t\tret = clk_set_rate(msm_host->pixel_pll_clk,
+\t\t\t\t   msm_host->pixel_clk_rate);
+\t\tif (ret) {
+\t\t\tpr_err("%s: failed to set dsiclk divider, %d\\n",
+\t\t\t       __func__, ret);
+\t\t\treturn ret;
+\t\t}
+\t\tpr_info("%s: dsiclk=%lu pclk_req=%u bit_clk=%lu\\n", __func__,
+\t\t\tclk_get_rate(msm_host->pixel_pll_clk),
+\t\t\tmsm_host->pixel_clk_rate,
+\t\t\tbit_clk ? clk_get_rate(bit_clk) : 0);
+\t}
+
+\tret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);
 """)
 
     # arm-smmu-qcom: treat sm7250 mdss as a direct (identity) SMMU client like sc7180
