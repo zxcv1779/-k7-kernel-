@@ -1345,6 +1345,69 @@ config DRM_PANEL_SAMSUNG_S6D16D0
         "int fbcon_fb_registered(struct fb_info *info)\n{\n\tint ret = 0, i, idx;\n\n\tpr_info(\"K7DBG: fbcon_registered entry node=%d\\n\", info->node);\n",
         "int fbcon_fb_registered(struct fb_info *info)\n{\n\tint ret = 0, i, idx;\n\n\tpr_info(\"K7DBG: fbcon_registered entry node=%d\\n\", info->node);\n"
         "\tpr_info(\"K7DBG: r65 skip fbcon takeover\\n\");\n\treturn 0;\n")
+    # --- K7DBG r66_inject: force-insert early return (k7add guard skipped it in run31)
+    _fbcon_p = os.path.join(root, FC)
+    _fbcon_s = open(_fbcon_p, encoding="utf-8").read()
+    _fbcon_a = "\tpr_info(\"K7DBG: fbcon_registered entry node=%d\\n\", info->node);\n"
+    if "K7DBG: r65 skip fbcon takeover" not in _fbcon_s and _fbcon_a in _fbcon_s:
+        _fbcon_s = _fbcon_s.replace(_fbcon_a, _fbcon_a + "\tpr_info(\"K7DBG: r65 skip fbcon takeover\\n\");\n\treturn 0;\n", 1)
+        open(_fbcon_p, "w", encoding="utf-8").write(_fbcon_s)
+        print("K7DBG r66 forced fbcon skip")
+    else:
+        print("K7DBG r66 fbcon skip already present or anchor missing")
+
+    # --- K7DBG r67_inject: pinpoint post-fb_set_par hang and caller
+    _R67D = "drivers/gpu/drm/drm_fb_helper.c"
+    _r67p = os.path.join(root, _R67D)
+    _r67s = open(_r67p, encoding="utf-8").read()
+
+    def _r67rep(old, new):
+        nonlocal _r67s
+        if new in _r67s:
+            return
+        if old not in _r67s:
+            print("K7DBG r67 MISS", repr(old[:70]))
+            return
+        _r67s = _r67s.replace(old, new, 1)
+        print("K7DBG r67 patch ok", repr(new[:50]))
+
+    _r67rep(
+        "int drm_fb_helper_set_par(struct fb_info *info)\n{\n\tpr_info(\"K7DBG: fb_set_par entry\\n\");\n",
+        "int drm_fb_helper_set_par(struct fb_info *info)\n{\n"
+        "\tpr_info(\"K7DBG: r67 fb_set_par entry caller=%pS\\n\", __builtin_return_address(0));\n")
+    _r67rep(
+        "\tpr_info(\"K7DBG: fb_set_par restore done\\n\");\n\n\treturn 0;\n}\nEXPORT_SYMBOL(drm_fb_helper_set_par);\n",
+        "\tpr_info(\"K7DBG: fb_set_par restore done\\n\");\n"
+        "\tpr_info(\"K7DBG: r67 fb_set_par before return\\n\");\n\n\treturn 0;\n}\nEXPORT_SYMBOL(drm_fb_helper_set_par);\n")
+    _r67rep(
+        "\tdo_delayed = fb_helper->delayed_hotplug;\n\tif (do_delayed)\n\t\tfb_helper->delayed_hotplug = false;\n\tmutex_unlock(&fb_helper->lock);\n\n\tif (do_delayed)\n\t\tdrm_fb_helper_hotplug_event(fb_helper);\n\n\treturn ret;\n}\n",
+        "\tdo_delayed = fb_helper->delayed_hotplug;\n"
+        "\tpr_info(\"K7DBG: r67 restore after commit ret=%d delayed=%d\\n\", ret, do_delayed);\n"
+        "\tif (do_delayed)\n\t\tfb_helper->delayed_hotplug = false;\n"
+        "\tmutex_unlock(&fb_helper->lock);\n"
+        "\tpr_info(\"K7DBG: r67 restore mutex unlocked\\n\");\n"
+        "\tif (do_delayed) {\n\t\tpr_info(\"K7DBG: r67 restore call delayed hotplug\\n\");\n"
+        "\t\tdrm_fb_helper_hotplug_event(fb_helper);\n"
+        "\t\tpr_info(\"K7DBG: r67 restore delayed hotplug done\\n\");\n\t}\n"
+        "\tpr_info(\"K7DBG: r67 restore returning ret=%d\\n\", ret);\n\n\treturn ret;\n}\n")
+    _r67rep(
+        "int drm_fb_helper_hotplug_event(struct drm_fb_helper *fb_helper)\n{\n",
+        "int drm_fb_helper_hotplug_event(struct drm_fb_helper *fb_helper)\n{\n"
+        "\tpr_info(\"K7DBG: r67 hotplug_event entry caller=%pS\\n\", __builtin_return_address(0));\n")
+    _r67rep(
+        "\tdrm_client_modeset_probe(&fb_helper->client, fb_helper->fb->width, fb_helper->fb->height);\n\tdrm_setup_crtcs_fb(fb_helper);\n\tmutex_unlock(&fb_helper->lock);\n\n\tdrm_fb_helper_set_par(fb_helper->fbdev);\n\n\treturn 0;\n}\nEXPORT_SYMBOL(drm_fb_helper_hotplug_event);\n",
+        "\tpr_info(\"K7DBG: r67 hotplug_event before modeset_probe\\n\");\n"
+        "\tdrm_client_modeset_probe(&fb_helper->client, fb_helper->fb->width, fb_helper->fb->height);\n"
+        "\tdrm_setup_crtcs_fb(fb_helper);\n\tmutex_unlock(&fb_helper->lock);\n"
+        "\tpr_info(\"K7DBG: r67 hotplug_event before set_par\\n\");\n"
+        "\tdrm_fb_helper_set_par(fb_helper->fbdev);\n"
+        "\tpr_info(\"K7DBG: r67 hotplug_event set_par returned\\n\");\n\n\treturn 0;\n}\nEXPORT_SYMBOL(drm_fb_helper_hotplug_event);\n")
+    _r67rep(
+        "static int drm_fbdev_fb_open(struct fb_info *info, int user)\n{\n\tstruct drm_fb_helper *fb_helper = info->par;\n",
+        "static int drm_fbdev_fb_open(struct fb_info *info, int user)\n{\n\tstruct drm_fb_helper *fb_helper = info->par;\n"
+        "\tpr_info(\"K7DBG: r67 fbdev_fb_open user=%d caller=%pS\\n\", user, __builtin_return_address(0));\n")
+    open(_r67p, "w", encoding="utf-8").write(_r67s)
+    print("K7DBG r67_inject done fb_helper len", len(_r67s))
 
     print("OK: SM7250 5.10 patches applied to", root)
 
