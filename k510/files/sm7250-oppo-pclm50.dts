@@ -167,6 +167,13 @@
 		};
 
 		/* Panel VDD 3.0 V (Samsung AMS644VA04, PM8150 LDO16) */
+		vreg_l13a_2p9: ldo13 {
+			regulator-name = "vreg_l13a_2p9";
+			regulator-min-microvolt = <2895200>;
+			regulator-max-microvolt = <2895200>;
+			regulator-initial-mode = <1>;
+		};
+
 		vreg_l16a_3p0: ldo16 {
 			regulator-name = "vreg_l16a_3p0";
 			regulator-min-microvolt = <3000000>;
