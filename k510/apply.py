@@ -784,7 +784,11 @@ config DRM_PANEL_SAMSUNG_S6D16D0
          "\tif (readl(wdt_addr(wdt, WDT_STS)) & 1)\n\t\twdt->wdd.bootstatus = WDIOF_CARDRESET;\n",
          "\tif (readl(wdt_addr(wdt, WDT_STS)) & 1)\n\t\twdt->wdd.bootstatus = WDIOF_CARDRESET;\n"
          "\t/* K7: keep bootloader-armed APSS watchdog fed by kernel core */\n"
-         "\tset_bit(WDOG_HW_RUNNING, &wdt->wdd.status);\n")
+         "\tset_bit(WDOG_HW_RUNNING, &wdt->wdd.status);\n"
+         "\t/* K7 r53: disable bootloader-armed APSS watchdog and report regs */\n"
+         "\tpr_info(\"K7WDT: sts=%x en=%x\\n\", readl(wdt_addr(wdt, WDT_STS)), readl(wdt_addr(wdt, WDT_EN)));\n"
+         "\twritel(0, wdt_addr(wdt, WDT_EN));\n"
+         "\tpr_info(\"K7WDT: disabled en=%x\\n\", readl(wdt_addr(wdt, WDT_EN)));\n")
 
 
     print("OK: SM7250 5.10 patches applied to", root)

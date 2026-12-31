@@ -36,48 +36,48 @@ CONFIG_FONT_8x16=y
 == [4/8] build Image + dtb (this is the long step) ==
 ========== KERNEL BUILD: ERRORS SUMMARIES ==========
 ========== KERNEL BUILD: TAIL 60 ==========
+  AR      drivers/iio/pressure/built-in.a
+  AR      drivers/iio/proximity/built-in.a
+  AR      drivers/iio/resolver/built-in.a
   AR      drivers/iio/temperature/built-in.a
   AR      drivers/iio/trigger/built-in.a
   CC      drivers/iio/industrialio-core.o
-  AR      drivers/ras/built-in.a
-  CC      drivers/nvmem/core.o
-  AR      drivers/perf/hisilicon/built-in.a
-  CC      drivers/fpga/fpga-mgr.o
-  CC      drivers/perf/qcom_l2_pmu.o
-  AR      drivers/fpga/built-in.a
-  CC      drivers/iio/industrialio-event.o
   CC      drivers/nvmem/bcm-ocotp.o
-  CC      drivers/perf/qcom_l3_pmu.o
+  CC      drivers/perf/qcom_l2_pmu.o
+  CC      drivers/iio/industrialio-event.o
   CC      drivers/nvmem/imx-ocotp.o
-  CC      drivers/tee/optee/core.o
-  CC      drivers/iio/inkern.o
+  CC      drivers/fpga/fpga-mgr.o
+  CC      drivers/perf/qcom_l3_pmu.o
   CC      drivers/nvmem/imx-ocotp-scu.o
-  AR      drivers/perf/built-in.a
-  CC      drivers/tee/tee_core.o
+  CC      drivers/iio/inkern.o
+  AR      drivers/fpga/built-in.a
+  CC      drivers/tee/optee/core.o
   CC      drivers/nvmem/qfprom.o
-  CC      drivers/tee/optee/call.o
+  AR      drivers/perf/built-in.a
   CC      drivers/iio/industrialio-buffer.o
-  CC      drivers/tee/tee_shm.o
-  CC      drivers/nvmem/rockchip-efuse.o
-  CC      drivers/tee/optee/rpc.o
-  CC      drivers/iio/industrialio-trigger.o
-  CC      drivers/nvmem/sunxi_sid.o
   CC      drivers/mux/core.o
-  CC      drivers/tee/optee/supp.o
+  CC      drivers/tee/optee/call.o
+  CC      drivers/nvmem/rockchip-efuse.o
+  CC      drivers/mux/mmio.o
+  CC      drivers/nvmem/sunxi_sid.o
+  CC      drivers/iio/industrialio-trigger.o
+  AR      drivers/mux/built-in.a
+  CC      drivers/tee/tee_core.o
+  CC      drivers/tee/optee/rpc.o
   CC      drivers/nvmem/uniphier-efuse.o
   AR      drivers/iio/built-in.a
-  CC      drivers/tee/tee_shm_pool.o
-  CC      drivers/mux/mmio.o
-  CC      drivers/tee/optee/shm_pool.o
+  CC      drivers/tee/optee/supp.o
+  CC      drivers/tee/tee_shm.o
   AR      drivers/nvmem/built-in.a
   AR      drivers/interconnect/qcom/built-in.a
   CC      drivers/interconnect/core.o
-  AR      drivers/mux/built-in.a
-  CC      drivers/tee/optee/device.o
+  CC      drivers/tee/optee/shm_pool.o
   CC      drivers/interconnect/bulk.o
+  CC      drivers/tee/optee/device.o
+  CC      drivers/tee/tee_shm_pool.o
+  AR      drivers/interconnect/built-in.a
   AR      drivers/tee/optee/built-in.a
   AR      drivers/tee/built-in.a
-  AR      drivers/interconnect/built-in.a
   AR      drivers/built-in.a
   GEN     .version
   CHK     include/generated/compile.h
@@ -97,47 +97,47 @@ CONFIG_FONT_8x16=y
   OBJCOPY arch/arm64/boot/Image
 make[1]: Leaving directory '/home/runner/work/-k7-kernel-/-k7-kernel-/kout'
 ========== ARTIFACT PROBE ==========
--rw-r--r-- 1 runner runner 34159104 Dec 31 12:12 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
--rw-r--r-- 1 runner runner    21648 Dec 31 12:04 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
--rw-r--r-- 1 runner runner    21664 Dec 31 12:04 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
+-rw-r--r-- 1 runner runner 34159104 Dec 31 12:42 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner    21648 Dec 31 12:35 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r-- 1 runner runner    21664 Dec 31 12:35 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
 Local storage:
   Cache size (GB): 0.0 / 2.0 ( 0.00%)
 == [5/8] fbkbd (aarch64 static) ==
--rwxr-xr-x 1 runner runner 598056 Dec 31 12:12 fbkbd
+-rwxr-xr-x 1 runner runner 598056 Dec 31 12:42 fbkbd
 == [6/8] initramfs ==
 --- packed firmware ---
 total 220
--rw-r--r-- 1 runner runner    148 Dec 31 12:12 a620_zap.b00
--rw-r--r-- 1 runner runner   6712 Dec 31 12:12 a620_zap.b01
--rw-r--r-- 1 runner runner   1676 Dec 31 12:12 a620_zap.b02
--rw-r--r-- 1 runner runner   6860 Dec 31 12:12 a620_zap.mdt
--rw-r--r-- 1 runner runner  41548 Dec 31 12:12 a650_gmu.bin
--rw-r--r-- 1 runner runner  31632 Dec 31 12:12 a650_sqe.fw
--rw-r--r-- 1 runner runner 139264 Dec 31 12:12 nt36672c.bin
--rw-r--r-- 1 runner runner 4553753 Dec 31 12:12 initramfs.cpio.gz
+-rw-r--r-- 1 runner runner    148 Dec 31 12:42 a620_zap.b00
+-rw-r--r-- 1 runner runner   6712 Dec 31 12:42 a620_zap.b01
+-rw-r--r-- 1 runner runner   1676 Dec 31 12:42 a620_zap.b02
+-rw-r--r-- 1 runner runner   6860 Dec 31 12:42 a620_zap.mdt
+-rw-r--r-- 1 runner runner  41548 Dec 31 12:42 a650_gmu.bin
+-rw-r--r-- 1 runner runner  31632 Dec 31 12:42 a650_sqe.fw
+-rw-r--r-- 1 runner runner 139264 Dec 31 12:42 nt36672c.bin
+-rw-r--r-- 1 runner runner 4548657 Dec 31 12:42 initramfs.cpio.gz
 == [7/8] boot.img ==
--rw-r--r-- 1 runner runner 38744064 Dec 31 12:12 boot.img
--rw-r--r-- 1 runner runner 38744064 Dec 31 12:12 boot-gpu.img
+-rw-r--r-- 1 runner runner 38739968 Dec 31 12:42 boot.img
+-rw-r--r-- 1 runner runner 38739968 Dec 31 12:42 boot-gpu.img
 == [7b/8] AVB hash footer (boot-avb.img / boot-gpu-avb.img) ==
--rw-r--r-- 1 runner runner 100663296 Dec 31 12:12 boot-avb.img
+-rw-r--r-- 1 runner runner 100663296 Dec 31 12:42 boot-avb.img
 boot-avb.img AVBf_magic= b'AVBf' size= 100663296 osv= 0x18000179
--rw-r--r-- 1 runner runner 100663296 Dec 31 12:12 boot-gpu-avb.img
+-rw-r--r-- 1 runner runner 100663296 Dec 31 12:42 boot-gpu-avb.img
 boot-gpu-avb.img AVBf_magic= b'AVBf' size= 100663296 osv= 0x18000179
 == [8/8] collect artifacts ==
-total 196716
-drwxr-xr-x  2 runner runner      4096 Dec 31 12:12 .
-drwxr-xr-x 16 runner runner      4096 Dec 31 12:12 ..
--rw-r--r--  1 runner runner  34159104 Dec 31 12:12 Image
--rw-r--r--  1 runner runner   6831824 Dec 31 12:12 System.map
--rw-r--r--  1 runner runner 100663296 Dec 31 12:12 boot-avb.img
--rw-r--r--  1 runner runner 100663296 Dec 31 12:12 boot-gpu-avb.img
--rw-r--r--  1 runner runner  38744064 Dec 31 12:12 boot-gpu.img
--rw-r--r--  1 runner runner  38744064 Dec 31 12:12 boot.img
--rw-r--r--  1 runner runner      4969 Dec 31 12:12 build-summary.log
--rw-r--r--  1 runner runner    181678 Dec 31 12:12 build.log
--rw-r--r--  1 runner runner    237010 Dec 31 12:12 config.txt
--rwxr-xr-x  1 runner runner    598056 Dec 31 12:12 fbkbd
--rw-r--r--  1 runner runner   4553753 Dec 31 12:12 initramfs.cpio.gz
--rw-r--r--  1 runner runner     21648 Dec 31 12:12 sm7250-oppo-pclm50-gpu.dtb
--rw-r--r--  1 runner runner     21664 Dec 31 12:12 sm7250-oppo-pclm50.dtb
+total 196700
+drwxr-xr-x  2 runner runner      4096 Dec 31 12:42 .
+drwxr-xr-x 16 runner runner      4096 Dec 31 12:42 ..
+-rw-r--r--  1 runner runner  34159104 Dec 31 12:42 Image
+-rw-r--r--  1 runner runner   6831869 Dec 31 12:42 System.map
+-rw-r--r--  1 runner runner 100663296 Dec 31 12:42 boot-avb.img
+-rw-r--r--  1 runner runner 100663296 Dec 31 12:42 boot-gpu-avb.img
+-rw-r--r--  1 runner runner  38739968 Dec 31 12:42 boot-gpu.img
+-rw-r--r--  1 runner runner  38739968 Dec 31 12:42 boot.img
+-rw-r--r--  1 runner runner      4988 Dec 31 12:42 build-summary.log
+-rw-r--r--  1 runner runner    181678 Dec 31 12:42 build.log
+-rw-r--r--  1 runner runner    237010 Dec 31 12:42 config.txt
+-rwxr-xr-x  1 runner runner    598056 Dec 31 12:42 fbkbd
+-rw-r--r--  1 runner runner   4548657 Dec 31 12:42 initramfs.cpio.gz
+-rw-r--r--  1 runner runner     21648 Dec 31 12:42 sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r--  1 runner runner     21664 Dec 31 12:42 sm7250-oppo-pclm50.dtb
 RESULT: OK (Image + sm7250-oppo-pclm50.dtb + boot.img + boot-gpu=sm7250-oppo-pclm50-gpu.dtb)
