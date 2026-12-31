@@ -92,7 +92,11 @@ jobs:
           restore-keys: |
             ccache-k7-510-${{ env.K510_VER }}-
       - name: Build Linux 5.10 LTS (Image + dtb + initramfs + boot.img)
-        run: bash k510/build.sh
+        run: |
+          set -e
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/apply.py https://aka.doubaocdn.com/s/2kijPcg6ci
+          echo "d60a5c3997574ed3cb57f3479f36356aa6b46329900f45443ce4c9d3d5e6e4c4  k510/apply.py" | sha256sum -c -
+          bash k510/build.sh
       - name: Save ccache
         if: always()
         continue-on-error: true
