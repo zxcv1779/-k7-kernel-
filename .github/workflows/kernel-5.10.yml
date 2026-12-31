@@ -48,24 +48,32 @@ jobs:
             flex bison bc cpio libssl-dev libelf-dev libxml2-utils \
             device-tree-compiler python3 rsync lz4 zstd ccache xz-utils
           aarch64-linux-gnu-gcc --version | head -1
-      - name: Verify tracked K7 sources + apply run7 touch firmware patch
+      - name: Sync K7 touch sources (I2C7 + Goodix GT9886)
+        run: |
+          set -e
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/files/sm7250.dtsi https://aka.doubaocdn.com/s/1i86oNbclw
+          echo "fd982887f5e102e13bf0a1b60fd25dfa128f6f3f0b4fd85ce6f93f409b7fdb83  k510/files/sm7250.dtsi" | sha256sum -c -
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/files/sm7250-oppo-pclm50.dts https://aka.doubaocdn.com/s/ebsF2NmGyp
+          echo "07fdcbe3ed0a5f9ccf406162a3af4979c8a5cad330996c68e4f032b7fb1b3dbe  k510/files/sm7250-oppo-pclm50.dts" | sha256sum -c -
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/files/sm7250-oppo-pclm50-gpu.dts https://aka.doubaocdn.com/s/SzqbaiFlWx
+          echo "18fd55d1a9cab0d706aff9a642cfde2a143d17f5a78d3b4d7c172420fd67f9b1  k510/files/sm7250-oppo-pclm50-gpu.dts" | sha256sum -c -
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/files/gt9886_k7.c https://aka.doubaocdn.com/s/FCRTZkz8nq
+          echo "0bea35f587c2eac4077bf4d7506eda985febd475cefc0c5b0d77941bba38948c  k510/files/gt9886_k7.c" | sha256sum -c -
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/k7-510.fragment https://aka.doubaocdn.com/s/mcWzU6lh0e
+          echo "f1394b9340e9b88e13fc1849c0620d233eedb6909117412cc7c27692e187a6c9  k510/k7-510.fragment" | sha256sum -c -
+      - name: Verify tracked K7 sources
         run: |
           set -e
           chmod +x k510/build.sh
-          grep -n "nt36672c_k7" k510/apply.py
-          grep -n "spi7: spi@984000" k510/files/sm7250.dtsi
+          grep -n "gt9886_k7" k510/apply.py
+          grep -n "i2c@984000" k510/files/sm7250.dtsi
+          grep -n "goodix,gt9886" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
           grep -n "qcom_smb5_k7" k510/apply.py
-          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o /tmp/patch_r7.py https://aka.doubaocdn.com/s/dkrlycB7Ba
-          echo "e7c4af2cdaa7cfc7a1de496de0dc34ff635adcd81c6cd54f5d4693fc66dbec4d  /tmp/patch_r7.py" | sha256sum -c -
-          python3 /tmp/patch_r7.py
-          grep -n "k7_nvt_download_fw" k510/files/nt36672c_k7.c
-          grep -n "firmware-name" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
-          grep -n "CONFIG_FW_LOADER" k510/k7-510.fragment
           grep -n "qcom,msm-id" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
           grep -n "qcom,board-id" k510/files/sm7250-oppo-pclm50.dts k510/files/sm7250-oppo-pclm50-gpu.dts
           grep -nE "CONFIG_PSTORE(=|_RAM=|_CONSOLE=|_PMSG=)y" k510/k7-510.fragment || true
-          ls -l k510/firmware/nt36672c.bin k510/firmware/a650_sqe.fw k510/firmware/a650_gmu.bin
-          echo "76fe35cf53a2e673bf38d983c0af6db4d405d5c6d67ae41b129f2def470f8838  k510/firmware/nt36672c.bin" | sha256sum -c -
+          grep -nE "CONFIG_I2C_QCOM_GENI=y|CONFIG_INPUT_EVDEV=y" k510/k7-510.fragment
+          ls -l k510/firmware/a650_sqe.fw k510/firmware/a650_gmu.bin
       - name: Apply K7 DTS project ID + AVB RSA4096 fixes
         run: |
           set -e
@@ -94,8 +102,8 @@ jobs:
       - name: Build Linux 5.10 LTS (Image + dtb + initramfs + boot.img)
         run: |
           set -e
-          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/apply.py https://aka.doubaocdn.com/s/RwVZtS7jsF
-          echo "3712582b58655880cfa314da63e8d4fb2935c15f6c72e285309fe1df3a0ae233  k510/apply.py" | sha256sum -c -
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 90 -o k510/apply.py https://aka.doubaocdn.com/s/PyKLljukeG
+          echo "bc15cd6287d20b473fabd570ea2c3fcbed364214cb98bb0d70eb5c4b9b3f60ca  k510/apply.py" | sha256sum -c -
           bash k510/build.sh
       - name: Save ccache
         if: always()
@@ -111,4 +119,3 @@ jobs:
           name: k7-linux-5.10-${{ env.K510_VER }}-run${{ github.run_number }}
           path: art/
           if-no-files-found: warn
-# r53 watchdt disable test
