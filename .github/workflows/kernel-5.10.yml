@@ -107,6 +107,14 @@ jobs:
           python3 -m py_compile k510/apply.py
           grep -n "r65_inject" k510/apply.py
 
+      - name: Apply r66 force fbcon-skip overlay
+        run: |
+          set -e
+          python3 k510/r66_inject.py
+          python3 -m py_compile k510/apply.py
+          grep -n "r66_inject" k510/apply.py
+          grep -n "r66 forced fbcon skip" k510/apply.py
+
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
