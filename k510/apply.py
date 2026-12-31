@@ -774,6 +774,19 @@ config DRM_PANEL_SAMSUNG_S6D16D0
             open(p, "w", encoding="utf-8").write(ps.replace("196700160", "196700"))
 
 
+    # r51: qcom-wdt has no way to signal HW_RUNNING in 5.10; bootloader arms
+    # APSS watchdog and resets around 40s. Mark it running so watchdog core
+    # (WATCHDOG_HANDLE_BOOT_ENABLED=y) auto-pings before userspace opens it.
+    edit(root, "drivers/watchdog/qcom-wdt.c",
+         "#include <linux/bits.h>\n",
+         "#include <linux/bits.h>\n#include <linux/bitops.h>\n")
+    edit(root, "drivers/watchdog/qcom-wdt.c",
+         "\tif (readl(wdt_addr(wdt, WDT_STS)) & 1)\n\t\twdt->wdd.bootstatus = WDIOF_CARDRESET;\n",
+         "\tif (readl(wdt_addr(wdt, WDT_STS)) & 1)\n\t\twdt->wdd.bootstatus = WDIOF_CARDRESET;\n"
+         "\t/* K7: keep bootloader-armed APSS watchdog fed by kernel core */\n"
+         "\tset_bit(WDOG_HW_RUNNING, &wdt->wdd.status);\n")
+
+
     print("OK: SM7250 5.10 patches applied to", root)
 
 
