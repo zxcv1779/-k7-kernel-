@@ -53,6 +53,35 @@ K7DBG patched drivers/gpu/drm/msm/dsi/dsi_host.c
 K7DBG patched drivers/gpu/drm/msm/dsi/dsi_host.c
 K7DBG patched drivers/gpu/drm/msm/dsi/dsi_host.c
 K7DBG MISS anchor drivers/gpu/drm/msm/dsi/dsi_host.c '\tret = dsi_cmd_dma_tx(msm_host, len);\n\tif (ret < len) {\n'
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/msm/msm_fbdev.c
+K7DBG patched drivers/gpu/drm/drm_fb_helper.c
+K7DBG patched drivers/gpu/drm/drm_fb_helper.c
+K7DBG patched drivers/gpu/drm/drm_fb_helper.c
+K7DBG patched drivers/gpu/drm/drm_fb_helper.c
+K7DBG patched drivers/gpu/drm/drm_fb_helper.c
+K7DBG patched drivers/gpu/drm/drm_fb_helper.c
+K7DBG patched drivers/gpu/drm/drm_client_modeset.c
+K7DBG patched drivers/gpu/drm/drm_client_modeset.c
+K7DBG patched drivers/gpu/drm/drm_client_modeset.c
+K7DBG patched drivers/gpu/drm/drm_client_modeset.c
+K7DBG patched drivers/gpu/drm/drm_atomic.c
+K7DBG patched drivers/gpu/drm/drm_atomic.c
+K7DBG patched drivers/gpu/drm/drm_atomic.c
+K7DBG patched drivers/gpu/drm/drm_atomic.c
+K7DBG patched drivers/gpu/drm/drm_atomic.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
+K7DBG patched drivers/gpu/drm/drm_atomic_helper.c
 OK: SM7250 5.10 patches applied to kernel
 == [3/8] configure ==
 ========== KEY CONFIG ==========
@@ -81,109 +110,103 @@ CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
 CONFIG_FONT_8x16=y
 == [4/8] build Image + dtb (this is the long step) ==
 ========== KERNEL BUILD: ERRORS SUMMARIES ==========
+3842:/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/drivers/gpu/drm/drm_client_modeset.c:1167:9: error: 'else' without a previous 'if'
+3845:make[4]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:286: drivers/gpu/drm/drm_client_modeset.o] Error 1
+3925:make[3]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu/drm] Error 2
+3927:make[2]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu] Error 2
+4674:make[1]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/Makefile:1853: drivers] Error 2
+4677:make: *** [Makefile:192: __sub-make] Error 2
 ========== KERNEL BUILD: TAIL 60 ==========
+  AR      drivers/iio/light/built-in.a
+  AR      drivers/iio/magnetometer/built-in.a
+  AR      drivers/iio/multiplexer/built-in.a
+  AR      drivers/iio/orientation/built-in.a
+  AR      drivers/iio/position/built-in.a
+  AR      drivers/iio/potentiometer/built-in.a
+  AR      drivers/iio/potentiostat/built-in.a
+  AR      drivers/iio/pressure/built-in.a
+  AR      drivers/iio/proximity/built-in.a
+  AR      drivers/iio/resolver/built-in.a
+  AR      drivers/iio/temperature/built-in.a
+  AR      drivers/iio/trigger/built-in.a
   CC      drivers/iio/industrialio-core.o
-  AR      drivers/ras/built-in.a
-  CC      drivers/perf/hisilicon/hisi_uncore_ddrc_pmu.o
-  CC      drivers/perf/qcom_l2_pmu.o
-  CC      drivers/iio/industrialio-event.o
-  AR      drivers/perf/hisilicon/built-in.a
-  CC      drivers/perf/qcom_l3_pmu.o
-  AR      drivers/hwtracing/intel_th/built-in.a
-  CC      drivers/iio/inkern.o
-  CC      drivers/iio/industrialio-buffer.o
+  AR      drivers/memory/built-in.a
   CC      drivers/nvmem/core.o
-  AR      drivers/perf/built-in.a
-  CC      drivers/iio/industrialio-trigger.o
-  CC      drivers/nvmem/bcm-ocotp.o
   CC      drivers/fpga/fpga-mgr.o
+  CC      drivers/perf/arm_pmu_acpi.o
+  AR      drivers/fpga/built-in.a
+  CC      drivers/iio/industrialio-event.o
+  CC      drivers/nvmem/bcm-ocotp.o
+  CC      drivers/iio/inkern.o
+  CC      drivers/perf/qcom_l2_pmu.o
   CC      drivers/nvmem/imx-ocotp.o
   CC      drivers/tee/optee/core.o
-  AR      drivers/iio/built-in.a
-  CC      drivers/tee/tee_core.o
+  CC      drivers/iio/industrialio-buffer.o
+  CC      drivers/perf/qcom_l3_pmu.o
   CC      drivers/nvmem/imx-ocotp-scu.o
-  AR      drivers/fpga/built-in.a
-  CC      drivers/tee/tee_shm.o
   CC      drivers/tee/optee/call.o
   CC      drivers/nvmem/qfprom.o
-  CC      drivers/mux/core.o
+  CC      drivers/iio/industrialio-trigger.o
+  AR      drivers/perf/built-in.a
+  CC      drivers/tee/tee_core.o
   CC      drivers/tee/optee/rpc.o
   CC      drivers/nvmem/rockchip-efuse.o
+  AR      drivers/iio/built-in.a
+  CC      drivers/tee/tee_shm.o
+  CC      drivers/tee/optee/supp.o
+  CC      drivers/tee/tee_shm_pool.o
+  CC      drivers/nvmem/sunxi_sid.o
+  CC      drivers/tee/optee/shm_pool.o
+  CC      drivers/mux/core.o
+  CC      drivers/nvmem/uniphier-efuse.o
   AR      drivers/interconnect/qcom/built-in.a
   CC      drivers/interconnect/core.o
-  CC      drivers/mux/mmio.o
-  CC      drivers/tee/optee/supp.o
-  CC      drivers/nvmem/sunxi_sid.o
-  AR      drivers/mux/built-in.a
-  CC      drivers/tee/tee_shm_pool.o
-  CC      drivers/tee/optee/shm_pool.o
-  CC      drivers/interconnect/bulk.o
-  CC      drivers/nvmem/uniphier-efuse.o
   CC      drivers/tee/optee/device.o
-  AR      drivers/interconnect/built-in.a
+  CC      drivers/mux/mmio.o
   AR      drivers/nvmem/built-in.a
+  CC      drivers/interconnect/bulk.o
   AR      drivers/tee/optee/built-in.a
   AR      drivers/tee/built-in.a
-  AR      drivers/built-in.a
-  GEN     .version
-  CHK     include/generated/compile.h
-  LD      vmlinux.o
-  MODPOST vmlinux.symvers
-  MODINFO modules.builtin.modinfo
-  GEN     modules.builtin
-  LD      .tmp_vmlinux.kallsyms1
-  KSYMS   .tmp_vmlinux.kallsyms1.S
-  AS      .tmp_vmlinux.kallsyms1.o
-  LD      .tmp_vmlinux.kallsyms2
-  KSYMS   .tmp_vmlinux.kallsyms2.S
-  AS      .tmp_vmlinux.kallsyms2.o
-  LD      vmlinux
-  SORTTAB vmlinux
-  SYSMAP  System.map
-  OBJCOPY arch/arm64/boot/Image
+  AR      drivers/interconnect/built-in.a
+  AR      drivers/mux/built-in.a
+make[2]: Target '__build' not remade because of errors.
+make[1]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/Makefile:1853: drivers] Error 2
+make[1]: Target 'Image' not remade because of errors.
 make[1]: Leaving directory '/home/runner/work/-k7-kernel-/-k7-kernel-/kout'
+make: *** [Makefile:192: __sub-make] Error 2
+make: Target 'Image' not remade because of errors.
+make: Target 'qcom/sm7250-oppo-pclm50.dtb' not remade because of errors.
+make: Target 'qcom/sm7250-oppo-pclm50-gpu.dtb' not remade because of errors.
 ========== ARTIFACT PROBE ==========
--rw-r--r-- 1 runner runner 34159104 Dec 31 14:21 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
--rw-r--r-- 1 runner runner    21648 Dec 31 14:12 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
--rw-r--r-- 1 runner runner    21664 Dec 31 14:12 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
+ls: cannot access '/home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image': No such file or directory
+-rw-r--r-- 1 runner runner 21648 Dec 31 14:37 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r-- 1 runner runner 21664 Dec 31 14:37 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
 Local storage:
   Cache size (GB): 0.0 / 2.0 ( 0.00%)
 == [5/8] fbkbd (aarch64 static) ==
--rwxr-xr-x 1 runner runner 598056 Dec 31 14:21 fbkbd
+-rwxr-xr-x 1 runner runner 598056 Dec 31 14:46 fbkbd
 == [6/8] initramfs ==
 --- packed firmware ---
 total 220
--rw-r--r-- 1 runner runner    148 Dec 31 14:21 a620_zap.b00
--rw-r--r-- 1 runner runner   6712 Dec 31 14:21 a620_zap.b01
--rw-r--r-- 1 runner runner   1676 Dec 31 14:21 a620_zap.b02
--rw-r--r-- 1 runner runner   6860 Dec 31 14:21 a620_zap.mdt
--rw-r--r-- 1 runner runner  41548 Dec 31 14:21 a650_gmu.bin
--rw-r--r-- 1 runner runner  31632 Dec 31 14:21 a650_sqe.fw
--rw-r--r-- 1 runner runner 139264 Dec 31 14:21 nt36672c.bin
--rw-r--r-- 1 runner runner 4548653 Dec 31 14:21 initramfs.cpio.gz
+-rw-r--r-- 1 runner runner    148 Dec 31 14:46 a620_zap.b00
+-rw-r--r-- 1 runner runner   6712 Dec 31 14:46 a620_zap.b01
+-rw-r--r-- 1 runner runner   1676 Dec 31 14:46 a620_zap.b02
+-rw-r--r-- 1 runner runner   6860 Dec 31 14:46 a620_zap.mdt
+-rw-r--r-- 1 runner runner  41548 Dec 31 14:46 a650_gmu.bin
+-rw-r--r-- 1 runner runner  31632 Dec 31 14:46 a650_sqe.fw
+-rw-r--r-- 1 runner runner 139264 Dec 31 14:46 nt36672c.bin
+-rw-r--r-- 1 runner runner 4548625 Dec 31 14:46 initramfs.cpio.gz
 == [7/8] boot.img ==
--rw-r--r-- 1 runner runner 38739968 Dec 31 14:21 boot.img
--rw-r--r-- 1 runner runner 38739968 Dec 31 14:21 boot-gpu.img
-== [7b/8] AVB hash footer (boot-avb.img / boot-gpu-avb.img) ==
--rw-r--r-- 1 runner runner 100663296 Dec 31 14:21 boot-avb.img
-boot-avb.img AVBf_magic= b'AVBf' size= 100663296 osv= 0x18000179
--rw-r--r-- 1 runner runner 100663296 Dec 31 14:21 boot-gpu-avb.img
-boot-gpu-avb.img AVBf_magic= b'AVBf' size= 100663296 osv= 0x18000179
+WARN: boot.img skipped (missing Image/dtb/initramfs)
 == [8/8] collect artifacts ==
-total 196712
-drwxr-xr-x  2 runner runner      4096 Dec 31 14:21 .
-drwxr-xr-x 16 runner runner      4096 Dec 31 14:21 ..
--rw-r--r--  1 runner runner  34159104 Dec 31 14:21 Image
--rw-r--r--  1 runner runner   6832265 Dec 31 14:21 System.map
--rw-r--r--  1 runner runner 100663296 Dec 31 14:21 boot-avb.img
--rw-r--r--  1 runner runner 100663296 Dec 31 14:21 boot-gpu-avb.img
--rw-r--r--  1 runner runner  38739968 Dec 31 14:21 boot-gpu.img
--rw-r--r--  1 runner runner  38739968 Dec 31 14:21 boot.img
--rw-r--r--  1 runner runner      7626 Dec 31 14:21 build-summary.log
--rw-r--r--  1 runner runner    182271 Dec 31 14:21 build.log
--rw-r--r--  1 runner runner    237010 Dec 31 14:21 config.txt
--rwxr-xr-x  1 runner runner    598056 Dec 31 14:21 fbkbd
--rw-r--r--  1 runner runner   4548653 Dec 31 14:21 initramfs.cpio.gz
--rw-r--r--  1 runner runner     21648 Dec 31 14:21 sm7250-oppo-pclm50-gpu.dtb
--rw-r--r--  1 runner runner     21664 Dec 31 14:21 sm7250-oppo-pclm50.dtb
-RESULT: OK (Image + sm7250-oppo-pclm50.dtb + boot.img + boot-gpu=sm7250-oppo-pclm50-gpu.dtb)
+total 5516
+drwxr-xr-x  2 runner runner    4096 Dec 31 14:46 .
+drwxr-xr-x 16 runner runner    4096 Dec 31 14:46 ..
+-rw-r--r--  1 runner runner    9638 Dec 31 14:46 build-summary.log
+-rw-r--r--  1 runner runner  184726 Dec 31 14:46 build.log
+-rw-r--r--  1 runner runner  237010 Dec 31 14:46 config.txt
+-rwxr-xr-x  1 runner runner  598056 Dec 31 14:46 fbkbd
+-rw-r--r--  1 runner runner 4548625 Dec 31 14:46 initramfs.cpio.gz
+-rw-r--r--  1 runner runner   21648 Dec 31 14:46 sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r--  1 runner runner   21664 Dec 31 14:46 sm7250-oppo-pclm50.dtb
+RESULT: INCOMPLETE

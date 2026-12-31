@@ -1099,6 +1099,185 @@ config DRM_PANEL_SAMSUNG_S6D16D0
         "\tpr_info(\"K7DBG: dsi_cmd_dma_tx done ret=%d len=%d\\n\", ret, len);\n"
         "\tif (ret < len) {\n")
 
+    # --- r61: msm_fbdev init/create breadcrumbs
+    F = "drivers/gpu/drm/msm/msm_fbdev.c"
+    k7add(F,
+        "\tdrm_fb_helper_prepare(dev, helper, &msm_fb_helper_funcs);\n",
+        "\tpr_info(\"K7DBG: fbdev prepare start\\n\");\n"
+        "\tdrm_fb_helper_prepare(dev, helper, &msm_fb_helper_funcs);\n"
+        "\tpr_info(\"K7DBG: fbdev prepare done\\n\");\n")
+    k7add(F,
+        "\tret = drm_fb_helper_init(dev, helper);\n",
+        "\tpr_info(\"K7DBG: fbdev helper_init start\\n\");\n"
+        "\tret = drm_fb_helper_init(dev, helper);\n"
+        "\tpr_info(\"K7DBG: fbdev helper_init done ret=%d\\n\", ret);\n")
+    k7add(F,
+        "\tdrm_fb_helper_remove_conflicting_framebuffers(NULL, \"msm\", false);\n",
+        "\tpr_info(\"K7DBG: fbdev remove_conflict start\\n\");\n"
+        "\tdrm_fb_helper_remove_conflicting_framebuffers(NULL, \"msm\", false);\n"
+        "\tpr_info(\"K7DBG: fbdev remove_conflict done\\n\");\n")
+    k7add(F,
+        "\tret = drm_fb_helper_initial_config(helper, 32);\n",
+        "\tpr_info(\"K7DBG: fbdev initial_config start\\n\");\n"
+        "\tret = drm_fb_helper_initial_config(helper, 32);\n"
+        "\tpr_info(\"K7DBG: fbdev initial_config done ret=%d\\n\", ret);\n")
+    k7add(F,
+        "\tfb = msm_alloc_stolen_fb(dev, sizes->surface_width,\n",
+        "\tpr_info(\"K7DBG: fbdev create enter\\n\");\n"
+        "\tfb = msm_alloc_stolen_fb(dev, sizes->surface_width,\n")
+    k7add(F,
+        "\tif (IS_ERR(fb)) {\n\t\tDRM_DEV_ERROR(dev->dev, \"failed to allocate fb\\n\");\n\t\treturn PTR_ERR(fb);\n\t}\n",
+        "\tif (IS_ERR(fb)) {\n\t\tDRM_DEV_ERROR(dev->dev, \"failed to allocate fb\\n\");\n\t\treturn PTR_ERR(fb);\n\t}\n"
+        "\tpr_info(\"K7DBG: fbdev stolen_fb allocated\\n\");\n")
+    k7add(F,
+        "\tret = msm_gem_get_and_pin_iova(bo, priv->kms->aspace, &paddr);\n",
+        "\tpr_info(\"K7DBG: fbdev pin_iova start\\n\");\n"
+        "\tret = msm_gem_get_and_pin_iova(bo, priv->kms->aspace, &paddr);\n"
+        "\tpr_info(\"K7DBG: fbdev pin_iova done ret=%d\\n\", ret);\n")
+    k7add(F,
+        "\tmutex_unlock(&dev->struct_mutex);\n\n\treturn 0;\n",
+        "\tmutex_unlock(&dev->struct_mutex);\n"
+        "\tpr_info(\"K7DBG: fbdev create done\\n\");\n\n\treturn 0;\n")
+
+    # --- r61: drm fb helper probe/register breadcrumbs
+    D = "drivers/gpu/drm/drm_fb_helper.c"
+    k7add(D,
+        "\tmutex_lock(&fb_helper->lock);\n\tret = __drm_fb_helper_initial_config_and_unlock(fb_helper, bpp_sel);\n",
+        "\tpr_info(\"K7DBG: fb_initial_config entry\\n\");\n"
+        "\tmutex_lock(&fb_helper->lock);\n"
+        "\tret = __drm_fb_helper_initial_config_and_unlock(fb_helper, bpp_sel);\n"
+        "\tpr_info(\"K7DBG: fb_initial_config done ret=%d\\n\", ret);\n")
+    k7add(D,
+        "\tdrm_client_modeset_probe(&fb_helper->client, width, height);\n\tret = drm_fb_helper_single_fb_probe(fb_helper, bpp_sel);\n",
+        "\tpr_info(\"K7DBG: modeset_probe start w=%u h=%u\\n\", width, height);\n"
+        "\tdrm_client_modeset_probe(&fb_helper->client, width, height);\n"
+        "\tpr_info(\"K7DBG: modeset_probe done\\n\");\n"
+        "\tret = drm_fb_helper_single_fb_probe(fb_helper, bpp_sel);\n"
+        "\tpr_info(\"K7DBG: single_fb_probe done ret=%d\\n\", ret);\n")
+    k7add(D,
+        "\tint best_depth = 0;\n\n\tmemset(&sizes, 0, sizeof(struct drm_fb_helper_surface_size));\n",
+        "\tint best_depth = 0;\n\n"
+        "\tpr_info(\"K7DBG: single_fb_probe entry\\n\");\n"
+        "\tmem"
+        "set(&sizes, 0, sizeof(struct drm_fb_helper_surface_size));\n")
+    k7add(D,
+        "\tret = (*fb_helper->funcs->fb_probe)(fb_helper, &sizes);\n\tif (ret < 0)\n\t\treturn ret;\n",
+        "\tpr_info(\"K7DBG: fb_probe call start\\n\");\n"
+        "\tret = (*fb_helper->funcs->fb_probe)(fb_helper, &sizes);\n"
+        "\tpr_info(\"K7DBG: fb_probe call done ret=%d\\n\", ret);\n"
+        "\tif (ret < 0)\n\t\treturn ret;\n")
+    k7add(D,
+        "\tret = register_framebuffer(info);\n",
+        "\tpr_info(\"K7DBG: register_framebuffer start\\n\");\n"
+        "\tret = register_framebuffer(info);\n"
+        "\tpr_info(\"K7DBG: register_framebuffer done ret=%d\\n\", ret);\n")
+    k7add(D,
+        "int drm_fb_helper_set_par(struct fb_info *info)\n{\n",
+        "int drm_fb_helper_set_par(struct fb_info *info)\n{\n"
+        "\tpr_info(\"K7DBG: fb_set_par entry\\n\");\n")
+
+    # --- r61: drm_client_modeset commit breadcrumbs
+    C = "drivers/gpu/drm/drm_client_modeset.c"
+    k7add(C,
+        "int drm_client_modeset_probe(struct drm_client_dev *client, unsigned int width, unsigned int height)\n{\n",
+        "int drm_client_modeset_probe(struct drm_client_dev *client, unsigned int width, unsigned int height)\n{\n"
+        "\tpr_info(\"K7DBG: client_modeset_probe entry\\n\");\n")
+    k7add(C,
+        "int drm_client_modeset_commit_locked(struct drm_client_dev *client)\n{\n",
+        "int drm_client_modeset_commit_locked(struct drm_client_dev *client)\n{\n"
+        "\tpr_info(\"K7DBG: client_modeset_commit_locked entry\\n\");\n")
+    k7add(C,
+        "\tif (drm_drv_uses_atomic_modeset(dev))\n\t\tret = drm_client_modeset_commit_atomic(client, true, false);\n",
+        "\tpr_info(\"K7DBG: client_modeset_commit_locked atomic start\\n\");\n"
+        "\tif (drm_drv_uses_atomic_modeset(dev))\n\t\tret = drm_client_modeset_commit_atomic(client, true, false);\n"
+        "\tpr_info(\"K7DBG: client_modeset_commit_locked atomic done ret=%d\\n\", ret);\n")
+    k7add(C,
+        "static int drm_client_modeset_commit_atomic(struct drm_client_dev *client, bool active, bool check)\n{\n",
+        "static int drm_client_modeset_commit_atomic(struct drm_client_dev *client, bool active, bool check)\n{\n"
+        "\tpr_info(\"K7DBG: commit_atomic entry active=%d check=%d\\n\", active, check);\n")
+    k7add(C,
+        "\tif (check)\n\t\tret = drm_atomic_check_only(state);\n\telse\n\t\tret = drm_atomic_commit(state);\n",
+        "\tpr_info(\"K7DBG: commit_atomic states built, check=%d\\n\", check);\n"
+        "\tif (check)\n\t\tret = drm_atomic_check_only(state);\n\telse\n"
+        "\t{\n\t\tpr_info(\"K7DBG: drm_atomic_commit start\\n\");\n"
+        "\t\tret = drm_atomic_commit(state);\n"
+        "\t\tpr_info(\"K7DBG: drm_atomic_commit done ret=%d\\n\", ret);\n\t}\n")
+
+    # --- r61: drm_atomic core check/commit breadcrumbs
+    T = "drivers/gpu/drm/drm_atomic.c"
+    k7add(T,
+        "int drm_atomic_check_only(struct drm_atomic_state *state)\n{\n",
+        "int drm_atomic_check_only(struct drm_atomic_state *state)\n{\n"
+        "\tpr_info(\"K7DBG: atomic_check_only entry\\n\");\n")
+    k7add(T,
+        "\tif (config->funcs->atomic_check) {\n\t\tret = config->funcs->atomic_check(state->dev, state);\n",
+        "\tpr_info(\"K7DBG: atomic driver_check start\\n\");\n"
+        "\tif (config->funcs->atomic_check) {\n\t\tret = config->funcs->atomic_check(state->dev, state);\n"
+        "\t\tpr_info(\"K7DBG: atomic driver_check done ret=%d\\n\", ret);\n")
+    k7add(T,
+        "\treturn 0;\n}\nEXPORT_SYMBOL(drm_atomic_check_only);\n",
+        "\tpr_info(\"K7DBG: atomic_check_only done ret=%d\\n\", ret);\n"
+        "\treturn 0;\n}\nEXPORT_SYMBOL(drm_atomic_check_only);\n")
+    k7add(T,
+        "int drm_atomic_commit(struct drm_atomic_state *state)\n{\n",
+        "int drm_atomic_commit(struct drm_atomic_state *state)\n{\n"
+        "\tpr_info(\"K7DBG: drm_atomic_commit core entry\\n\");\n")
+    k7add(T,
+        "\treturn config->funcs->atomic_commit(state->dev, state, false);\n}\nEXPORT_SYMBOL(drm_atomic_commit);\n",
+        "\tpr_info(\"K7DBG: atomic_helper_commit call start\\n\");\n"
+        "\t{ int __r = config->funcs->atomic_commit(state->dev, state, false);\n"
+        "\t  pr_info(\"K7DBG: atomic_helper_commit call done ret=%d\\n\", __r);\n"
+        "\t  return __r; }\n}\nEXPORT_SYMBOL(drm_atomic_commit);\n")
+
+    # --- r61: drm_atomic_helper check/commit stages
+    U = "drivers/gpu/drm/drm_atomic_helper.c"
+    k7add(U,
+        "int drm_atomic_helper_check(struct drm_device *dev,\n\t\t\t    struct drm_atomic_state *state)\n{\n\tint ret;\n\n\tret = drm_atomic_helper_check_modeset(dev, state);\n",
+        "int drm_atomic_helper_check(struct drm_device *dev,\n\t\t\t    struct drm_atomic_state *state)\n{\n\tint ret;\n\n"
+        "\tpr_info(\"K7DBG: helper_check entry\\n\");\n"
+        "\tret = drm_atomic_helper_check_modeset(dev, state);\n"
+        "\tpr_info(\"K7DBG: helper_check_modeset done ret=%d\\n\", ret);\n")
+    k7add(U,
+        "\tret = drm_atomic_helper_check_planes(dev, state);\n\tif (ret)\n\t\treturn ret;\n",
+        "\tpr_info(\"K7DBG: helper_check_planes start\\n\");\n"
+        "\tret = drm_atomic_helper_check_planes(dev, state);\n"
+        "\tpr_info(\"K7DBG: helper_check_planes done ret=%d\\n\", ret);\n"
+        "\tif (ret)\n\t\treturn ret;\n")
+    k7add(U,
+        "int drm_atomic_helper_commit(struct drm_device *dev,\n\t\t\t     struct drm_atomic_state *state,\n\t\t\t     bool nonblock)\n{\n\tint ret;\n",
+        "int drm_atomic_helper_commit(struct drm_device *dev,\n\t\t\t     struct drm_atomic_state *state,\n\t\t\t     bool nonblock)\n{\n\tint ret;\n\n"
+        "\tpr_info(\"K7DBG: helper_commit entry nonblock=%d\\n\", nonblock);\n")
+    k7add(U,
+        "\tret = drm_atomic_helper_setup_commit(state, nonblock);\n\tif (ret)\n\t\treturn ret;\n",
+        "\tpr_info(\"K7DBG: helper_commit setup_commit start\\n\");\n"
+        "\tret = drm_atomic_helper_setup_commit(state, nonblock);\n"
+        "\tpr_info(\"K7DBG: helper_commit setup_commit done ret=%d\\n\", ret);\n"
+        "\tif (ret)\n\t\treturn ret;\n")
+    k7add(U,
+        "\tret = drm_atomic_helper_prepare_planes(dev, state);\n\tif (ret)\n\t\treturn ret;\n",
+        "\tpr_info(\"K7DBG: helper_commit prepare_planes start\\n\");\n"
+        "\tret = drm_atomic_helper_prepare_planes(dev, state);\n"
+        "\tpr_info(\"K7DBG: helper_commit prepare_planes done ret=%d\\n\", ret);\n"
+        "\tif (ret)\n\t\treturn ret;\n")
+    k7add(U,
+        "\tif (!nonblock) {\n\t\tret = drm_atomic_helper_wait_for_fences(dev, state, true);\n",
+        "\tif (!nonblock) {\n"
+        "\t\tpr_info(\"K7DBG: helper_commit wait_fences start\\n\");\n"
+        "\t\tret = drm_atomic_helper_wait_for_fences(dev, state, true);\n"
+        "\t\tpr_info(\"K7DBG: helper_commit wait_fences done ret=%d\\n\", ret);\n")
+    k7add(U,
+        "\tret = drm_atomic_helper_swap_state(state, true);\n\tif (ret)\n\t\tgoto err;\n",
+        "\tpr_info(\"K7DBG: helper_commit swap_state start\\n\");\n"
+        "\tret = drm_atomic_helper_swap_state(state, true);\n"
+        "\tpr_info(\"K7DBG: helper_commit swap_state done ret=%d\\n\", ret);\n"
+        "\tif (ret)\n\t\tgoto err;\n")
+    k7add(U,
+        "\tif (nonblock)\n\t\tqueue_work(system_unbound_wq, &state->commit_work);\n\telse\n\t\tcommit_tail(state);\n",
+        "\tif (nonblock)\n\t\tqueue_work(system_unbound_wq, &state->commit_work);\n\telse\n"
+        "\t{\n\t\tpr_info(\"K7DBG: helper_commit direct tail start\\n\");\n"
+        "\t\tcommit_tail(state);\n"
+        "\t\tpr_info(\"K7DBG: helper_commit direct tail done\\n\");\n\t}\n")
+
     print("OK: SM7250 5.10 patches applied to", root)
 
 
