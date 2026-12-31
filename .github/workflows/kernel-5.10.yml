@@ -115,6 +115,13 @@ jobs:
           grep -n "r66_inject" k510/apply.py
           grep -n "r66 forced fbcon skip" k510/apply.py
 
+      - name: Apply r67 hotplug/fb_set_par breadcrumbs
+        run: |
+          set -e
+          python3 k510/r67_inject.py
+          python3 -m py_compile k510/apply.py
+          grep -n "r67_inject" k510/apply.py
+
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
