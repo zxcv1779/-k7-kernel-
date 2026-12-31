@@ -791,6 +791,314 @@ config DRM_PANEL_SAMSUNG_S6D16D0
          "\tpr_info(\"K7WDT: disabled en=%x\\n\", readl(wdt_addr(wdt, WDT_EN)));\n")
 
 
+
+    # ------------------------------------------------------------ K7DBG breadcrumbs
+    def k7add(rel, old, new):
+        p = os.path.join(root, rel)
+        try:
+            if not os.path.exists(p):
+                print("K7DBG MISS file", rel); return
+            s = open(p, encoding="utf-8").read()
+            if "K7DBG" in s and new[:80] in s:
+                return
+            if old not in s:
+                print("K7DBG MISS anchor", rel, repr(old[:60])); return
+            open(p, "w", encoding="utf-8").write(s.replace(old, new, 1))
+            print("K7DBG patched", rel)
+        except Exception as e:
+            print("K7DBG ERROR", rel, e)
+
+    # --- panel driver
+    P = "drivers/gpu/drm/panel/panel-samsung-ams644va04.c"
+    k7add(P,
+        "\tfor (i = 0; i < ARRAY_SIZE(ams644va04_supply_names); i++) {\n\t\tret = regulator_enable(ctx->supplies[i].consumer);\n",
+        "\tfor (i = 0; i < ARRAY_SIZE(ams644va04_supply_names); i++) {\n"
+        "\t\tpr_info(\"K7DBG: panel regulator %d enable start\\n\", i);\n"
+        "\t\tret = regulator_enable(ctx->supplies[i].consumer);\n"
+        "\t\tpr_info(\"K7DBG: panel regulator %d enable done ret=%d\\n\", i, ret);\n")
+    k7add(P,
+        "\tret = ams644va04_supplies_enable(ctx);\n\tif (ret)\n\t\treturn ret;\n",
+        "\tpr_info(\"K7DBG: panel_prepare entry\\n\");\n"
+        "\tret = ams644va04_supplies_enable(ctx);\n"
+        "\tpr_info(\"K7DBG: panel supplies done ret=%d\\n\", ret);\n"
+        "\tif (ret)\n\t\treturn ret;\n")
+    k7add(P,
+        "\tams644va04_reset(ctx);\n\tret = ams644va04_send_on(ctx);\n",
+        "\tpr_info(\"K7DBG: panel reset start\\n\");\n"
+        "\tams644va04_reset(ctx);\n"
+        "\tpr_info(\"K7DBG: panel reset done; send_on start\\n\");\n"
+        "\tret = ams644va04_send_on(ctx);\n"
+        "\tpr_info(\"K7DBG: panel send_on done ret=%d\\n\", ret);\n")
+    k7add(P,
+        "\tret = mipi_dsi_dcs_exit_sleep_mode(ctx->dsi);\n",
+        "\tpr_info(\"K7DBG: send_on exit_sleep start\\n\");\n"
+        "\tret = mipi_dsi_dcs_exit_sleep_mode(ctx->dsi);\n"
+        "\tpr_info(\"K7DBG: send_on exit_sleep done ret=%d\\n\", ret);\n")
+    k7add(P,
+        "\tret = mipi_dsi_dcs_set_display_on(ctx->dsi);\n",
+        "\tpr_info(\"K7DBG: send_on display_on start\\n\");\n"
+        "\tret = mipi_dsi_dcs_set_display_on(ctx->dsi);\n"
+        "\tpr_info(\"K7DBG: send_on display_on done ret=%d\\n\", ret);\n")
+
+    # --- msm_drv: around reset and fbdev init
+    M = "drivers/gpu/drm/msm/msm_drv.c"
+    k7add(M,
+        "\tdrm_mode_config_reset(ddev);\n",
+        "\tpr_info(\"K7DBG: drm_mode_config_reset start\\n\");\n"
+        "\tdrm_mode_config_reset(ddev);\n"
+        "\tpr_info(\"K7DBG: drm_mode_config_reset done\\n\");\n")
+    k7add(M,
+        "\t\tpriv->fbdev = msm_fbdev_init(ddev);\n",
+        "\t\tpr_info(\"K7DBG: msm_fbdev_init start\\n\");\n"
+        "\t\tpriv->fbdev = msm_fbdev_init(ddev);\n"
+        "\t\tpr_info(\"K7DBG: msm_fbdev_init done fbdev=%px\\n\", priv->fbdev);\n")
+
+    # --- msm_atomic commit tail
+    A = "drivers/gpu/drm/msm/msm_atomic.c"
+    k7add(A,
+        "\ttrace_msm_atomic_commit_tail_start(async, crtc_mask);\n\n\tkms->funcs->enable_commit(kms);\n",
+        "\ttrace_msm_atomic_commit_tail_start(async, crtc_mask);\n"
+        "\tpr_info(\"K7DBG: commit_tail start async=%d mask=%x\\n\", async, crtc_mask);\n\n"
+        "\tpr_info(\"K7DBG: enable_commit start\\n\");\n"
+        "\tkms->funcs->enable_commit(kms);\n"
+        "\tpr_info(\"K7DBG: enable_commit done\\n\");\n")
+    k7add(A,
+        "\tmutex_lock(&kms->commit_lock);\n\n\t/*\n\t * Now that there is no in-progress flush, prepare the\n",
+        "\tpr_info(\"K7DBG: pre-wait_flush done; locking commit_lock\\n\");\n"
+        "\tmutex_lock(&kms->commit_lock);\n"
+        "\tpr_info(\"K7DBG: commit_lock held\\n\");\n\n\t/*\n\t * Now that there is no in-progress flush, prepare the\n")
+    k7add(A,
+        "\tkms->funcs->prepare_commit(kms, state);\n",
+        "\tpr_info(\"K7DBG: prepare_commit start\\n\");\n"
+        "\tkms->funcs->prepare_commit(kms, state);\n"
+        "\tpr_info(\"K7DBG: prepare_commit done\\n\");\n")
+    k7add(A,
+        "\tdrm_atomic_helper_commit_modeset_disables(dev, state);\n",
+        "\tpr_info(\"K7DBG: modeset_disables start\\n\");\n"
+        "\tdrm_atomic_helper_commit_modeset_disables(dev, state);\n"
+        "\tpr_info(\"K7DBG: modeset_disables done\\n\");\n")
+    k7add(A,
+        "\tdrm_atomic_helper_commit_planes(dev, state, 0);\n",
+        "\tpr_info(\"K7DBG: commit_planes start\\n\");\n"
+        "\tdrm_atomic_helper_commit_planes(dev, state, 0);\n"
+        "\tpr_info(\"K7DBG: commit_planes done\\n\");\n")
+    k7add(A,
+        "\tdrm_atomic_helper_commit_modeset_enables(dev, state);\n",
+        "\tpr_info(\"K7DBG: modeset_enables start\\n\");\n"
+        "\tdrm_atomic_helper_commit_modeset_enables(dev, state);\n"
+        "\tpr_info(\"K7DBG: modeset_enables done\\n\");\n")
+    k7add(A,
+        "\tkms->funcs->flush_commit(kms, crtc_mask);\n\tmutex_unlock(&kms->commit_lock);\n",
+        "\tpr_info(\"K7DBG: flush_commit start\\n\");\n"
+        "\tkms->funcs->flush_commit(kms, crtc_mask);\n"
+        "\tpr_info(\"K7DBG: flush_commit done\\n\");\n"
+        "\tmutex_unlock(&kms->commit_lock);\n")
+    k7add(A,
+        "\ttrace_msm_atomic_wait_flush_finish(crtc_mask);\n\n\tvblank_put(kms, crtc_mask);\n\n\tmutex_lock(&kms->commit_lock);\n\tkms->funcs->complete_commit(kms, crtc_mask);\n\tmutex_unlock(&kms->commit_lock);\n\tkms->funcs->disable_commit(kms);\n\n\tdrm_atomic_helper_commit_hw_done(state);\n",
+        "\ttrace_msm_atomic_wait_flush_finish(crtc_mask);\n"
+        "\tpr_info(\"K7DBG: post-wait_flush done\\n\");\n\n"
+        "\tvblank_put(kms, crtc_mask);\n\n"
+        "\tmutex_lock(&kms->commit_lock);\n"
+        "\tpr_info(\"K7DBG: complete_commit start\\n\");\n"
+        "\tkms->funcs->complete_commit(kms, crtc_mask);\n"
+        "\tpr_info(\"K7DBG: complete_commit done\\n\");\n"
+        "\tmutex_unlock(&kms->commit_lock);\n"
+        "\tpr_info(\"K7DBG: disable_commit start\\n\");\n"
+        "\tkms->funcs->disable_commit(kms);\n"
+        "\tpr_info(\"K7DBG: disable_commit done\\n\");\n\n"
+        "\tdrm_atomic_helper_commit_hw_done(state);\n"
+        "\tpr_info(\"K7DBG: commit_tail hw_done\\n\");\n")
+
+    # --- dpu_kms
+    K = "drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c"
+    k7add(K,
+        "static void dpu_kms_enable_commit(struct msm_kms *kms)\n{\n\tstruct dpu_kms *dpu_kms = to_dpu_kms(kms);\n\tpm_runtime_get_sync(&dpu_kms->pdev->dev);\n}\n",
+        "static void dpu_kms_enable_commit(struct msm_kms *kms)\n{\n\tstruct dpu_kms *dpu_kms = to_dpu_kms(kms);\n"
+        "\tpr_info(\"K7DBG: dpu_kms_enable_commit pm_get start\\n\");\n"
+        "\tpm_runtime_get_sync(&dpu_kms->pdev->dev);\n"
+        "\tpr_info(\"K7DBG: dpu_kms_enable_commit pm_get done\\n\");\n}\n")
+    k7add(K,
+        "static void dpu_kms_disable_commit(struct msm_kms *kms)\n{\n\tstruct dpu_kms *dpu_kms = to_dpu_kms(kms);\n\tpm_runtime_put_sync(&dpu_kms->pdev->dev);\n}\n",
+        "static void dpu_kms_disable_commit(struct msm_kms *kms)\n{\n\tstruct dpu_kms *dpu_kms = to_dpu_kms(kms);\n"
+        "\tpr_info(\"K7DBG: dpu_kms_disable_commit pm_put start\\n\");\n"
+        "\tpm_runtime_put_sync(&dpu_kms->pdev->dev);\n"
+        "\tpr_info(\"K7DBG: dpu_kms_disable_commit pm_put done\\n\");\n}\n")
+    k7add(K,
+        "\t/* Call prepare_commit for all affected encoders */\n",
+        "\tpr_info(\"K7DBG: dpu_kms_prepare_commit entry\\n\");\n"
+        "\t/* Call prepare_commit for all affected encoders */\n")
+    k7add(K,
+        "\t\ttrace_dpu_kms_commit(DRMID(crtc));\n\t\tdpu_crtc_commit_kickoff(crtc);\n",
+        "\t\tpr_info(\"K7DBG: dpu_kms_flush_commit crtc=%d kickoff start\\n\", crtc->base.id);\n"
+        "\t\ttrace_dpu_kms_commit(DRMID(crtc));\n"
+        "\t\tdpu_crtc_commit_kickoff(crtc);\n"
+        "\t\tpr_info(\"K7DBG: dpu_kms_flush_commit crtc=%d kickoff done\\n\", crtc->base.id);\n")
+    k7add(K,
+        "\t\ttrace_dpu_kms_wait_for_commit_done(DRMID(crtc));\n\t\tret = dpu_encoder_wait_for_event(encoder, MSM_ENC_COMMIT_DONE);\n",
+        "\t\tpr_info(\"K7DBG: wait_for_commit_done crtc=%d event start\\n\", crtc->base.id);\n"
+        "\t\ttrace_dpu_kms_wait_for_commit_done(DRMID(crtc));\n"
+        "\t\tret = dpu_encoder_wait_for_event(encoder, MSM_ENC_COMMIT_DONE);\n"
+        "\t\tpr_info(\"K7DBG: wait_for_commit_done crtc=%d event ret=%d\\n\", crtc->base.id, ret);\n")
+
+    # --- dpu_crtc
+    C = "drivers/gpu/drm/msm/disp/dpu1/dpu_crtc.c"
+    k7add(C,
+        "\tpm_runtime_get_sync(crtc->dev->dev);\n\n\tDRM_DEBUG_KMS(\"crtc%d\\n\", crtc->base.id);\n",
+        "\tpr_info(\"K7DBG: dpu_crtc_enable crtc=%d entry, pm_get start\\n\", crtc->base.id);\n"
+        "\tpm_runtime_get_sync(crtc->dev->dev);\n"
+        "\tpr_info(\"K7DBG: dpu_crtc_enable crtc=%d pm_get done\\n\", crtc->base.id);\n\n"
+        "\tDRM_DEBUG_KMS(\"crtc%d\\n\", crtc->base.id);\n")
+    k7add(C,
+        "\t/* Enable/restore vblank irq handling */\n\tdrm_crtc_vblank_on(crtc);\n}\n",
+        "\t/* Enable/restore vblank irq handling */\n\tdrm_crtc_vblank_on(crtc);\n"
+        "\tpr_info(\"K7DBG: dpu_crtc_enable crtc=%d done\\n\", crtc->base.id);\n}\n")
+    k7add(C,
+        "\tDPU_ATRACE_BEGIN(\"crtc_commit\");\n",
+        "\tpr_info(\"K7DBG: dpu_crtc_commit_kickoff entry crtc=%d\\n\", crtc->base.id);\n"
+        "\tDPU_ATRACE_BEGIN(\"crtc_commit\");\n")
+    k7add(C,
+        "\tdrm_for_each_encoder_mask(encoder, crtc->dev,\n\t\t\t\t  crtc->state->encoder_mask)\n\t\tdpu_encoder_prepare_for_kickoff(encoder);\n",
+        "\tpr_info(\"K7DBG: crtc prepare_for_kickoff start\\n\");\n"
+        "\tdrm_for_each_encoder_mask(encoder, crtc->dev,\n\t\t\t\t  crtc->state->encoder_mask)\n"
+        "\t\tdpu_encoder_prepare_for_kickoff(encoder);\n"
+        "\tpr_info(\"K7DBG: crtc prepare_for_kickoff done\\n\");\n")
+    k7add(C,
+        "\tdrm_for_each_encoder_mask(encoder, crtc->dev, crtc->state->encoder_mask)\n\t\tdpu_encoder_kickoff(encoder);\n",
+        "\tpr_info(\"K7DBG: crtc encoder_kickoff start\\n\");\n"
+        "\tdrm_for_each_encoder_mask(encoder, crtc->dev, crtc->state->encoder_mask)\n"
+        "\t\tdpu_encoder_kickoff(encoder);\n"
+        "\tpr_info(\"K7DBG: crtc encoder_kickoff done\\n\");\n")
+
+    # --- dpu_encoder virt
+    E = "drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c"
+    k7add(E,
+        "\tmutex_lock(&dpu_enc->enc_lock);\n\tcur_mode = &dpu_enc->base.crtc->state->adjusted_mode;\n",
+        "\tpr_info(\"K7DBG: dpu_encoder_virt_enable entry\\n\");\n"
+        "\tmutex_lock(&dpu_enc->enc_lock);\n"
+        "\tpr_info(\"K7DBG: dpu_encoder_virt_enable lock held\\n\");\n"
+        "\tcur_mode = &dpu_enc->base.crtc->state->adjusted_mode;\n")
+    k7add(E,
+        "\tdpu_enc->enabled = true;\n\nout:\n\tmutex_unlock(&dpu_enc->enc_lock);\n}\n",
+        "\tdpu_enc->enabled = true;\n"
+        "\tpr_info(\"K7DBG: dpu_encoder_virt_enable done\\n\");\n\n"
+        "out:\n\tmutex_unlock(&dpu_enc->enc_lock);\n}\n")
+    k7add(E,
+        "\t/* prepare for next kickoff, may include waiting on previous kickoff */\n",
+        "\tpr_info(\"K7DBG: dpu_encoder_prepare_for_kickoff entry\\n\");\n"
+        "\t/* prepare for next kickoff, may include waiting on previous kickoff */\n")
+    k7add(E,
+        "\tdpu_encoder_resource_control(drm_enc, DPU_ENC_RC_EVENT_KICKOFF);\n\n\t/* if any phys needs reset, reset all phys, in-order */\n",
+        "\tpr_info(\"K7DBG: dpu_encoder_prepare_for_kickoff phys done\\n\");\n"
+        "\tdpu_encoder_resource_control(drm_enc, DPU_ENC_RC_EVENT_KICKOFF);\n"
+        "\tpr_info(\"K7DBG: dpu_encoder_prepare_for_kickoff rc done\\n\");\n\n"
+        "\t/* if any phys needs reset, reset all phys, in-order */\n")
+    k7add(E,
+        "\t/* All phys encs are ready to go, trigger the kickoff */\n\t_dpu_encoder_kickoff_phys(dpu_enc);\n",
+        "\tpr_info(\"K7DBG: dpu_encoder_kickoff phys start\\n\");\n"
+        "\t/* All phys encs are ready to go, trigger the kickoff */\n"
+        "\t_dpu_encoder_kickoff_phys(dpu_enc);\n"
+        "\tpr_info(\"K7DBG: dpu_encoder_kickoff phys done\\n\");\n")
+    k7add(E,
+        "\t/* allow phys encs to handle any post-kickoff business */\n",
+        "\tpr_info(\"K7DBG: dpu_encoder_kickoff post start\\n\");\n"
+        "\t/* allow phys encs to handle any post-kickoff business */\n")
+
+    # --- dpu_encoder_phys_vid
+    V = "drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.c"
+    k7add(V,
+        "\tctl = phys_enc->hw_ctl;\n\n\tDPU_DEBUG_VIDENC(phys_enc, \"\\n\");\n",
+        "\tpr_info(\"K7DBG: phys_vid_enable entry\\n\");\n"
+        "\tctl = phys_enc->hw_ctl;\n\n\tDPU_DEBUG_VIDENC(phys_enc, \"\\n\");\n")
+    k7add(V,
+        "\t/* ctl_flush & timing engine enable will be triggered by framework */\n",
+        "\tpr_info(\"K7DBG: phys_vid_enable done\\n\");\n"
+        "\t/* ctl_flush & timing engine enable will be triggered by framework */\n")
+    k7add(V,
+        "\tctl = phys_enc->hw_ctl;\n\tif (!ctl->ops.wait_reset_status)\n\t\treturn;\n",
+        "\tpr_info(\"K7DBG: phys_vid_prepare_for_kickoff entry\\n\");\n"
+        "\tctl = phys_enc->hw_ctl;\n"
+        "\tif (!ctl->ops.wait_reset_status)\n\t\treturn;\n"
+        "\tpr_info(\"K7DBG: phys_vid wait_reset_status start\\n\");\n")
+    k7add(V,
+        "\trc = ctl->ops.wait_reset_status(ctl);\n",
+        "\trc = ctl->ops.wait_reset_status(ctl);\n"
+        "\tpr_info(\"K7DBG: phys_vid wait_reset_status done rc=%d\\n\", rc);\n")
+    k7add(V,
+        "\tif (phys_enc->enable_state == DPU_ENC_ENABLING) {\n\t\ttrace_dpu_enc_phys_vid_post_kickoff",
+        "\tpr_info(\"K7DBG: phys_vid_post_kickoff state=%d\\n\", phys_enc->enable_state);\n"
+        "\tif (phys_enc->enable_state == DPU_ENC_ENABLING) {\n\t\ttrace_dpu_enc_phys_vid_post_kickoff")
+
+    # --- dsi manager bridge pre_enable
+    S = "drivers/gpu/drm/msm/dsi/dsi_manager.c"
+    k7add(S,
+        "\tret = dsi_mgr_phy_enable(id, phy_shared_timings);\n\tif (ret)\n\t\tgoto phy_en_fail;\n",
+        "\tpr_info(\"K7DBG: dsi bridge_pre_enable start id=%d panel=%d\\n\", id, panel != NULL);\n"
+        "\tret = dsi_mgr_phy_enable(id, phy_shared_timings);\n"
+        "\tpr_info(\"K7DBG: dsi phy_enable done ret=%d\\n\", ret);\n"
+        "\tif (ret)\n\t\tgoto phy_en_fail;\n")
+    k7add(S,
+        "\tret = msm_dsi_host_power_on(host, &phy_shared_timings[id], is_dual_dsi);\n",
+        "\tpr_info(\"K7DBG: dsi host_power_on start\\n\");\n"
+        "\tret = msm_dsi_host_power_on(host, &phy_shared_timings[id], is_dual_dsi);\n"
+        "\tpr_info(\"K7DBG: dsi host_power_on done ret=%d\\n\", ret);\n")
+    k7add(S,
+        "\tif (panel) {\n\t\tret = drm_panel_prepare(panel);\n",
+        "\tpr_info(\"K7DBG: drm_panel_prepare start\\n\");\n"
+        "\tif (panel) {\n\t\tret = drm_panel_prepare(panel);\n"
+        "\t\tpr_info(\"K7DBG: drm_panel_prepare done ret=%d\\n\", ret);\n")
+    k7add(S,
+        "\tret = msm_dsi_host_enable(host);\n\tif (ret) {\n",
+        "\tpr_info(\"K7DBG: dsi host_enable start\\n\");\n"
+        "\tret = msm_dsi_host_enable(host);\n"
+        "\tpr_info(\"K7DBG: dsi host_enable done ret=%d\\n\", ret);\n"
+        "\tif (ret) {\n")
+
+    # --- dsi host power_on / enable / tx
+    H = "drivers/gpu/drm/msm/dsi/dsi_host.c"
+    k7add(H,
+        "\tmutex_lock(&msm_host->dev_mutex);\n\tif (msm_host->power_on) {\n",
+        "\tpr_info(\"K7DBG: host_power_on entry\\n\");\n"
+        "\tmutex_lock(&msm_host->dev_mutex);\n"
+        "\tpr_info(\"K7DBG: host_power_on dev_mutex locked\\n\");\n"
+        "\tif (msm_host->power_on) {\n")
+    k7add(H,
+        "\tmsm_dsi_sfpb_config(msm_host, true);\n\n\tret = dsi_host_regulator_enable(msm_host);\n",
+        "\tpr_info(\"K7DBG: host_power_on regulators start\\n\");\n"
+        "\tmsm_dsi_sfpb_config(msm_host, true);\n\n"
+        "\tret = dsi_host_regulator_enable(msm_host);\n"
+        "\tpr_info(\"K7DBG: host_power_on regulators done ret=%d\\n\", ret);\n")
+    k7add(H,
+        "\tpm_runtime_get_sync(&msm_host->pdev->dev);\n\tret = cfg_hnd->ops->link_clk_set_rate(msm_host);\n",
+        "\tpr_info(\"K7DBG: host_power_on pm_get start\\n\");\n"
+        "\tpm_runtime_get_sync(&msm_host->pdev->dev);\n"
+        "\tpr_info(\"K7DBG: host_power_on link_clk_set_rate start\\n\");\n"
+        "\tret = cfg_hnd->ops->link_clk_set_rate(msm_host);\n"
+        "\tpr_info(\"K7DBG: host_power_on link_clk_set_rate done ret=%d\\n\", ret);\n")
+    k7add(H,
+        "\tif (!ret)\n\t\tret = cfg_hnd->ops->link_clk_enable(msm_host);\n",
+        "\tif (!ret)\n\t\tret = cfg_hnd->ops->link_clk_enable(msm_host);\n"
+        "\tpr_info(\"K7DBG: host_power_on link_clk_enable done ret=%d\\n\", ret);\n")
+    k7add(H,
+        "\tmsm_host->power_on = true;\n\tmutex_unlock(&msm_host->dev_mutex);\n",
+        "\tpr_info(\"K7DBG: host_power_on done\\n\");\n"
+        "\tmsm_host->power_on = true;\n\tmutex_unlock(&msm_host->dev_mutex);\n")
+    k7add(H,
+        "int msm_dsi_host_enable(struct mipi_dsi_host *host)\n{\n\tstruct msm_dsi_host *msm_host = to_msm_dsi_host(host);\n\n\tdsi_op_mode_config(msm_host,\n",
+        "int msm_dsi_host_enable(struct mipi_dsi_host *host)\n{\n\tstruct msm_dsi_host *msm_host = to_msm_dsi_host(host);\n\n"
+        "\tpr_info(\"K7DBG: msm_dsi_host_enable entry\\n\");\n"
+        "\tdsi_op_mode_config(msm_host,\n")
+    k7add(H,
+        "\tmsm_host->enabled = true;\n\treturn 0;\n}\n",
+        "\tmsm_host->enabled = true;\n"
+        "\tpr_info(\"K7DBG: msm_dsi_host_enable done\\n\");\n"
+        "\treturn 0;\n}\n")
+    k7add(H,
+        "\tret = dsi_cmd_dma_tx(msm_host, len);\n\tif (ret < len) {\n",
+        "\tpr_info(\"K7DBG: dsi_cmd_dma_tx start type=%x len=%d\\n\", msg->type, len);\n"
+        "\tret = dsi_cmd_dma_tx(msm_host, len);\n"
+        "\tpr_info(\"K7DBG: dsi_cmd_dma_tx done ret=%d len=%d\\n\", ret, len);\n"
+        "\tif (ret < len) {\n")
+
     print("OK: SM7250 5.10 patches applied to", root)
 
 
