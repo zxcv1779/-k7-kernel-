@@ -1283,7 +1283,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     FB = "drivers/video/fbdev/core/fbmem.c"
     k7add(FB,
         "static bool lockless_register_fb;\n",
-        "static bool lockless_register_fb = true; /* K7DBG r64: debug console lock */\n")
+        "static bool lockless_register_fb;\n")
     k7add(FB,
         "int\nregister_framebuffer(struct fb_info *fb_info)\n{\n\tint ret;\n\n\tmutex_lock(&registration_lock);\n\tret = do_register_framebuffer(fb_info);\n\tmutex_unlock(&registration_lock);\n\n\treturn ret;\n}\n",
         "int\nregister_framebuffer(struct fb_info *fb_info)\n{\n\tint ret;\n\n"
@@ -1338,6 +1338,13 @@ config DRM_PANEL_SAMSUNG_S6D16D0
         "\tpr_info(\"K7DBG: fb_set_par restore start force=%d\\n\", force);\n"
         "\t__drm_fb_helper_restore_fbdev_mode_unlocked(fb_helper, force);\n"
         "\tpr_info(\"K7DBG: fb_set_par restore done\\n\");\n\n\treturn 0;\n}\nEXPORT_SYMBOL(drm_fb_helper_set_par);\n")
+
+    # --- K7DBG r65_inject: skip fbcon takeover (hang happens after fbcon_init -> fb_set_par success)
+    FC = "drivers/video/fbdev/core/fbcon.c"
+    k7add(FC,
+        "int fbcon_fb_registered(struct fb_info *info)\n{\n\tint ret = 0, i, idx;\n\n\tpr_info(\"K7DBG: fbcon_registered entry node=%d\\n\", info->node);\n",
+        "int fbcon_fb_registered(struct fb_info *info)\n{\n\tint ret = 0, i, idx;\n\n\tpr_info(\"K7DBG: fbcon_registered entry node=%d\\n\", info->node);\n"
+        "\tpr_info(\"K7DBG: r65 skip fbcon takeover\\n\");\n\treturn 0;\n")
 
     print("OK: SM7250 5.10 patches applied to", root)
 
