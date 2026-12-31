@@ -100,6 +100,13 @@ jobs:
           python3 -m py_compile k510/apply.py
           grep -n "r64_inject" k510/apply.py
 
+      - name: Apply r65 skip-fbcon-takeover overlay
+        run: |
+          set -e
+          python3 k510/r65_inject.py
+          python3 -m py_compile k510/apply.py
+          grep -n "r65_inject" k510/apply.py
+
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
