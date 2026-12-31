@@ -759,11 +759,65 @@ config DRM_PANEL_SAMSUNG_S6D16D0
 \tret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);
 """)
 
+    dsi = "drivers/gpu/drm/msm/dsi/dsi_host.c"
+    edit(root, dsi,
+         '\tDBG("Set clk rates: pclk=%d, byteclk=%d",\n\t\tmsm_host->mode->clock, msm_host->byte_clk_rate);\n',
+         '\tDBG("Set clk rates: pclk=%d, byteclk=%d",\n\t\tmsm_host->mode->clock, msm_host->byte_clk_rate);\n'
+         '\tpr_info("K7DSI enter: pclk_rate=%u byte_rate=%u mode_clk=%d\\n",\n'
+         '\t\tmsm_host->pixel_clk_rate, msm_host->byte_clk_rate,\n'
+         '\t\tmsm_host->mode->clock);\n')
+    edit(root, dsi,
+         '\tret = dev_pm_opp_set_rate(&msm_host->pdev->dev,\n\t\t\t\t  msm_host->byte_clk_rate);\n',
+         '\tpr_info("K7DSI opp: before dev_pm_opp_set_rate(%u)\\n", msm_host->byte_clk_rate);\n'
+         '\tret = dev_pm_opp_set_rate(&msm_host->pdev->dev,\n\t\t\t\t  msm_host->byte_clk_rate);\n'
+         '\tpr_info("K7DSI opp: after ret=%d byte_rate=%u\\n", ret, msm_host->byte_clk_rate);\n')
+    edit(root, dsi,
+         '\tif (msm_host->pixel_pll_clk) {\n',
+         '\tpr_info("K7DSI pixel_pll: block enter\\n");\n'
+         '\tif (msm_host->pixel_pll_clk) {\n')
+    edit(root, dsi,
+         '\t\t\tret = clk_set_parent(pclk_mux, bit_clk);\n',
+         '\t\t\tpr_info("K7DSI pixel_pll: before set_parent\\n");\n'
+         '\t\t\tret = clk_set_parent(pclk_mux, bit_clk);\n'
+         '\t\t\tpr_info("K7DSI pixel_pll: after set_parent ret=%d\\n", ret);\n')
+    edit(root, dsi,
+         '\t\tret = clk_set_rate(msm_host->pixel_pll_clk,\n\t\t\t\t   msm_host->pixel_clk_rate);\n',
+         '\t\tpr_info("K7DSI pixel_pll: before clk_set_rate(dsiclk, %u) cur=%lu\\n",\n'
+         '\t\t\tmsm_host->pixel_clk_rate, clk_get_rate(msm_host->pixel_pll_clk));\n'
+         '\t\tret = clk_set_rate(msm_host->pixel_pll_clk,\n\t\t\t\t   msm_host->pixel_clk_rate);\n'
+         '\t\tpr_info("K7DSI pixel_pll: after clk_set_rate ret=%d cur=%lu\\n",\n'
+         '\t\t\tret, clk_get_rate(msm_host->pixel_pll_clk));\n')
+    edit(root, dsi,
+         '\tret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);\n',
+         '\tpr_info("K7DSI final pixel_clk: before clk_set_rate(%u) cur=%lu\\n",\n'
+         '\t\tmsm_host->pixel_clk_rate, clk_get_rate(msm_host->pixel_clk));\n'
+         '\tret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);\n'
+         '\tpr_info("K7DSI final pixel_clk: after ret=%d cur=%lu\\n",\n'
+         '\t\tret, clk_get_rate(msm_host->pixel_clk));\n')
+    edit(root, dsi,
+         '\tint ret = 0;\n\n\tmutex_lock(&msm_host->dev_mutex);\n\tif (msm_host->power_on) {\n',
+         '\tint ret = 0;\n\n\tpr_info("K7DSI power_on: enter\\n");\n'
+         '\tmutex_lock(&msm_host->dev_mutex);\n'
+         '\tpr_info("K7DSI power_on: got mutex\\n");\n\tif (msm_host->power_on) {\n')
+    edit(root, dsi,
+         '\tret = cfg_hnd->ops->link_clk_set_rate(msm_host);\n',
+         '\tpr_info("K7DSI power_on: before link_clk_set_rate\\n");\n'
+         '\tret = cfg_hnd->ops->link_clk_set_rate(msm_host);\n'
+         '\tpr_info("K7DSI power_on: after link_clk_set_rate ret=%d\\n", ret);\n')
+
     # arm-smmu-qcom: treat sm7250 mdss as a direct (identity) SMMU client like sc7180
     edit(root, "drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c",
          "\t{ .compatible = \"qcom,sc7180-mdss\" },\n",
          "\t{ .compatible = \"qcom,sc7180-mdss\" },\n"
          "\t{ .compatible = \"qcom,sm7250-mdss\" },\n")
+
+
+    # ---------------- r49: panel clock fix + DSI bring-up debug prints
+    p = os.path.join(root, "drivers/gpu/drm/panel/panel-samsung-ams644va04.c")
+    if os.path.exists(p):
+        ps = open(p, encoding="utf-8").read()
+        if "196700160" in ps:
+            open(p, "w", encoding="utf-8").write(ps.replace("196700160", "196700"))
 
 
     print("OK: SM7250 5.10 patches applied to", root)
