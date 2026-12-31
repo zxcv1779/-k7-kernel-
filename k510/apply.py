@@ -63,12 +63,12 @@ def main():
          "obj-$(CONFIG_CHARGER_QCOM_SMBB)\t+= qcom_smbb.o\n",
          "obj-$(CONFIG_CHARGER_QCOM_SMBB)\t+= qcom_smbb.o\nobj-y\t\t\t\t+= qcom_smb5_k7.o\n")
 
-    # K7 Novatek NT36672C SPI touchscreen bring-up driver (always built-in)
-    open(os.path.join(root, "drivers/input/touchscreen/nt36672c_k7.c"), "w", encoding="utf-8").write(
-        open(os.path.join(FILES, "nt36672c_k7.c"), encoding="utf-8").read())
+    # K7 Goodix GT9886 I2C touchscreen bring-up driver (always built-in)
+    open(os.path.join(root, "drivers/input/touchscreen/gt9886_k7.c"), "w", encoding="utf-8").write(
+        open(os.path.join(FILES, "gt9886_k7.c"), encoding="utf-8").read())
     edit(root, "drivers/input/touchscreen/Makefile",
          "obj-$(CONFIG_TOUCHSCREEN_ZINITIX)\t+= zinitix.o\n",
-         "obj-$(CONFIG_TOUCHSCREEN_ZINITIX)\t+= zinitix.o\nobj-y\t\t\t\t+= nt36672c_k7.o\n")
+         "obj-$(CONFIG_TOUCHSCREEN_ZINITIX)\t+= zinitix.o\nobj-y\t\t\t\t+= gt9886_k7.o\n")
 
     os.makedirs(os.path.join(root, "include/dt-bindings/clock"), exist_ok=True)
     for dst, srcf in (
@@ -1187,10 +1187,11 @@ config DRM_PANEL_SAMSUNG_S6D16D0
         "int drm_client_modeset_commit_locked(struct drm_client_dev *client)\n{\n"
         "\tpr_info(\"K7DBG: client_modeset_commit_locked entry\\n\");\n")
     k7add(C,
-        "\tif (drm_drv_uses_atomic_modeset(dev))\n\t\tret = drm_client_modeset_commit_atomic(client, true, false);\n",
+        "\tif (drm_drv_uses_atomic_modeset(dev))\n\t\tret = drm_client_modeset_commit_atomic(client, true, false);\n\telse\n\t\tret = drm_client_modeset_commit_legacy(client);\n",
         "\tpr_info(\"K7DBG: client_modeset_commit_locked atomic start\\n\");\n"
-        "\tif (drm_drv_uses_atomic_modeset(dev))\n\t\tret = drm_client_modeset_commit_atomic(client, true, false);\n"
-        "\tpr_info(\"K7DBG: client_modeset_commit_locked atomic done ret=%d\\n\", ret);\n")
+        "\tif (drm_drv_uses_atomic_modeset(dev)) {\n\t\tret = drm_client_modeset_commit_atomic(client, true, false);\n"
+        "\t\tpr_info(\"K7DBG: client_modeset_commit_locked atomic done ret=%d\\n\", ret);\n"
+        "\t} else {\n\t\tret = drm_client_modeset_commit_legacy(client);\n\t}\n")
     k7add(C,
         "static int drm_client_modeset_commit_atomic(struct drm_client_dev *client, bool active, bool check)\n{\n",
         "static int drm_client_modeset_commit_atomic(struct drm_client_dev *client, bool active, bool check)\n{\n"

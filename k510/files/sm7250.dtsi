@@ -390,9 +390,9 @@
 			ranges;
 			status = "okay";
 
-			/* QUPv3 wrapper 1 SE1 = downstream qupv3_se7_spi (touch) */
-			spi7: spi@984000 {
-				compatible = "qcom,geni-spi";
+			/* QUPv3 wrapper 1 SE1 = downstream qupv3_se7_i2c (Goodix touch) */
+			i2c7: i2c@984000 {
+				compatible = "qcom,geni-i2c";
 				reg = <0 0x984000 0 0x4000>;
 				clock-names = "se";
 				clocks = <&gcc GCC_QUPV3_WRAP1_S1_CLK>;
