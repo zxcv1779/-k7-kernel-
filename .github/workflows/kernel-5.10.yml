@@ -93,6 +93,13 @@ jobs:
           grep -n "oplus,dtsi_no" k510/files/sm7250-oppo-pclm50*.dts
           grep -nE "genrsa.*4096|SHA256_RSA4096" k510/build.sh
 
+      - name: Apply r64 console/fbcon debug overlay
+        run: |
+          set -e
+          python3 k510/r64_inject.py
+          python3 -m py_compile k510/apply.py
+          grep -n "r64_inject" k510/apply.py
+
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
