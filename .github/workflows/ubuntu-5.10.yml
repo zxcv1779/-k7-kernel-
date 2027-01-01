@@ -1,0 +1,43 @@
+name: Build Ubuntu 24.04 Initramfs (K7 / 5.10)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ubuntu-5.10.yml'
+      - 'ubuntu/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: k7-ubuntu-5-10
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            ca-certificates curl gzip xz-utils cpio python3 openssl
+      - name: Build Ubuntu initramfs boot image
+        run: |
+          chmod +x ubuntu/build.sh
+          bash ubuntu/build.sh
+      - name: Upload backup artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k7-ubuntu-24.04-boot
+          path: |
+            boot-ubuntu-avb.img
+            ubuntu-initramfs.cpio.gz
+            ubuntu/last-build.log
+          if-no-files-found: warn

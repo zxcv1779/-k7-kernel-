@@ -1,0 +1,83 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /run /tmp /root /sys/fs/pstore /sys/kernel/config
+mount -t devpts devpts /dev/pts 2>/dev/null
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+echo "=== K7 Ubuntu 24.04 boot ==="
+cat /proc/version
+echo "cmdline: $(cat /proc/cmdline)"
+for e in /sys/class/input/event*; do [ -e "$e" ] && echo "input: $e $(cat $e/device/name 2>/dev/null)"; done
+ls -l /dev/fb0 /dev/uinput /dev/input 2>/dev/null
+
+# root password k7
+printf 'root:k7\n' | chpasswd 2>/dev/null || true
+printf '/bin/bash\n/bin/sh\n' > /etc/shells
+
+# USB gadget acm + rndis
+mount -t configfs none /sys/kernel/config 2>/dev/null
+G=/sys/kernel/config/usb_gadget/k7
+if [ -d /sys/kernel/config/usb_gadget ]; then
+  mkdir -p "$G"
+  echo 0x1d6b > "$G/idVendor"; echo 0x0104 > "$G/idProduct"
+  echo 0x0200 > "$G/bcdUSB"; echo 0x0100 > "$G/bcdDevice"
+  mkdir -p "$G/strings/0x409"
+  echo "OPPO" > "$G/strings/0x409/manufacturer"
+  echo "K7-Ubuntu" > "$G/strings/0x409/product"
+  echo "0001" > "$G/strings/0x409/serialnumber"
+  mkdir -p "$G/configs/c.1/strings/0x409"
+  echo "acm+rndis" > "$G/configs/c.1/strings/0x409/configuration"
+  mkdir -p "$G/functions/acm.usb0" "$G/functions/rndis.usb0"
+  [ -e "$G/configs/c.1/acm.usb0" ] || ln -s "$G/functions/acm.usb0" "$G/configs/c.1/acm.usb0"
+  [ -e "$G/configs/c.1/rndis.usb0" ] || ln -s "$G/functions/rndis.usb0" "$G/configs/c.1/rndis.usb0"
+  mkdir -p "$G/os_desc/interface.rndis"
+  echo 1 > "$G/os_desc/use" 2>/dev/null || true
+  echo "RNDIS" > "$G/os_desc/interface.rndis/compatible_id" 2>/dev/null || true
+  echo "5162001" > "$G/os_desc/interface.rndis/sub_compatible_id" 2>/dev/null || true
+  [ -e "$G/os_desc/b.1" ] || ln -s "$G/configs/c.1" "$G/os_desc/b.1" 2>/dev/null || true
+  UDC=$(ls /sys/class/udc 2>/dev/null | head -1)
+  if [ -n "$UDC" ]; then echo "$UDC" > "$G/UDC" && echo "gadget bound $UDC" || echo "gadget bind FAILED"; fi
+fi
+sleep 1
+NETDEV=""
+if ip link show usb0 >/dev/null 2>&1; then NETDEV=usb0; else NETDEV=$(ls /sys/class/net | grep -v lo | head -1); fi
+if [ -n "$NETDEV" ]; then
+  ip link set "$NETDEV" up
+  ip addr add 192.168.42.1/24 dev "$NETDEV" 2>/dev/null || true
+  echo "USB net: $NETDEV 192.168.42.1/24 (PC 192.168.42.2/24)"
+  cat > /etc/udhcpd.conf <<EOF
+start 192.168.42.2
+end 192.168.42.10
+interface $NETDEV
+option subnet 255.255.255.0
+option router 192.168.42.1
+option dns 192.168.42.1
+option lease 86400
+EOF
+  mkdir -p /var/lib/misc /var/lib/udhcpd
+  if [ -x /usr/bin/busybox-extras ]; then
+    /usr/bin/busybox-extras udhcpd /etc/udhcpd.conf > /tmp/udhcpd.log 2>&1 &
+    echo "udhcpd started on $NETDEV"
+  fi
+fi
+
+# dropbear SSH
+mkdir -p /etc/dropbear
+if [ -x /usr/sbin/dropbear ]; then
+  /usr/sbin/dropbear -R -p 22 -P /tmp/dropbear.pid >> /tmp/dropbear.log 2>&1 &
+  echo "SSH: root@192.168.42.1 (root / k7)"
+fi
+
+# fbcon console + virtual keyboard
+if [ -c /dev/fb0 ]; then
+  chvt 1 2>/dev/null || true
+  printf '\033[2J\033[H' > /dev/tty1 2>/dev/null || true
+  setsid /bin/bash -i </dev/tty1 >/dev/tty1 2>&1 &
+  if [ -x /usr/bin/fbkbd ]; then /usr/bin/fbkbd -r 1 > /tmp/fbkbd.log 2>&1 & fi
+fi
+if [ -c /dev/ttyGS0 ]; then setsid /bin/bash -i </dev/ttyGS0 >/dev/ttyGS0 2>&1 & fi
+echo "=== K7 Ubuntu ready ==="
+while true; do sleep 3600; done
