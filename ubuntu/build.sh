@@ -45,7 +45,7 @@ for comp in main universe; do
     | gzip -dc > "/tmp/Packages-$comp"
 done
 for spec in main:iproute2 main:libbpf1 main:libelf1t64 main:libcap2 main:libmnl0 main:libxtables12 \
-            universe:dropbear-bin universe:libtomcrypt1 universe:libtommath1; do
+            universe:dropbear-bin universe:libtomcrypt1 main:libtommath1; do
   comp="${spec%%:*}"; pkg="${spec##*:}"
   path=$(awk -v pkg="$pkg" 'BEGIN{RS="";FS="\n"} $1=="Package: "pkg {for(i=1;i<=NF;i++) if($i ~ /^Filename: /){print substr($i,11); exit}}' "/tmp/Packages-$comp")
   [ -n "$path" ] || { say "FATAL: package $pkg not found in $comp"; exit 1; }
