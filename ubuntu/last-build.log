@@ -1,5 +1,14 @@
 == [1/7] download Ubuntu Base 24.04.3 arm64 ==
--rw-r--r-- 1 runner runner 29M Jan  1 02:14 /tmp/ubuntu-base.tar.gz
+-rw-r--r-- 1 runner runner 29M Jan  1 02:24 /tmp/ubuntu-base.tar.gz
 106M	/tmp/ubirfs
 == [2/7] fetch arm64 debs (dropbear-bin + iproute2 + deps) ==
-FATAL: package libtommath1 not found in universe
+dropbear + iproute2 extracted into Ubuntu rootfs
+== [3/7] add Alpine busybox-extras udhcpd (musl loader) ==
+== [4/7] reuse fbkbd from r79 initramfs ==
+== [5/7] install /init + pack Ubuntu initramfs ==
+-rw-r--r-- 1 runner runner 31M Jan  1 02:24 ubuntu-initramfs.cpio.gz
+== [6/7] repack using r79 kernel/DTB ==
+-rw-r--r-- 1 runner runner 64M Jan  1 02:24 boot-ubuntu.img
+== [7/7] AVB footer + publish ==
+-rw-r--r-- 1 runner runner 96M Jan  1 02:25 boot-ubuntu-avb.img
+RESULT: OK (Ubuntu 24.04.3 arm64 initramfs + r79 kernel + dropbear SSH + fbkbd)

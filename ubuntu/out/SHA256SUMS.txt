@@ -1,0 +1,2 @@
+ae2e0d9c3c0667e04ab9d042464fa4ba7a7fa8c4ea79d1bec54038f7a721e98a  boot-ubuntu-avb.img
+e4c7a6b9d8e718a29ccb4a16a49f629616e3a022249d9e8a1d00cebb05c33cee  ubuntu-initramfs.cpio.gz
