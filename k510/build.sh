@@ -20,11 +20,13 @@ publish() {
     mkdir -p k510/out
     cp -f boot.img k510/out/boot.img 2>/dev/null || true
     cp -f boot-gpu.img k510/out/boot-gpu.img 2>/dev/null || true
+    cp -f boot-avb.img k510/out/boot-avb.img 2>/dev/null || true
+    cp -f boot-gpu-avb.img k510/out/boot-gpu-avb.img 2>/dev/null || true
     cp -f "art/${K7_DTB}" k510/out/ 2>/dev/null || true
     cp -f "art/${K7_GPU_DTB}" k510/out/ 2>/dev/null || true
     cp -f initramfs.cpio.gz k510/out/ 2>/dev/null || true
     cp -f "$KOUT/System.map" k510/out/System.map 2>/dev/null || true
-    ( cd k510/out && sha256sum boot.img boot-gpu.img initramfs.cpio.gz "${K7_DTB}" "${K7_GPU_DTB}" > SHA256SUMS.txt 2>/dev/null || true )
+    ( cd k510/out && sha256sum boot.img boot-gpu.img boot-avb.img boot-gpu-avb.img initramfs.cpio.gz "${K7_DTB}" "${K7_GPU_DTB}" > SHA256SUMS.txt 2>/dev/null || true )
   fi
   git checkout -- initramfs/init >/dev/null 2>&1 || true
   git add -A k510 >/dev/null 2>&1 || true
