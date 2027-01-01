@@ -122,6 +122,13 @@ jobs:
           python3 -m py_compile k510/apply.py
           grep -n "r67_inject" k510/apply.py
 
+      - name: Apply A620 GMU PDC cmd-db fix
+        run: |
+          set -e
+          python3 k510/a620_pdc_inject.py
+          python3 -m py_compile k510/apply.py
+          grep -n "Adreno 620 PDC" k510/apply.py
+
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
