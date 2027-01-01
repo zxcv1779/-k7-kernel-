@@ -109,6 +109,23 @@ if curl -fsSL -m 240 -o /tmp/alpine.tar.gz "$ALPINE_TAR"; then
   cp initramfs/init /tmp/irfs/init && chmod +x /tmp/irfs/init
   mkdir -p /tmp/irfs/usr/bin
   [ -x fbkbd ] && cp fbkbd /tmp/irfs/usr/bin/fbkbd && chmod +x /tmp/irfs/usr/bin/fbkbd
+  # 往 aarch64 rootfs 装 dropbear(SSH) + busybox-extras(udhcpd)
+  APKSTATIC_URL="https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/apk-tools-static-3.0.15-r0.apk"
+  if curl -fsSL -m 120 -o /tmp/apk-tools-static.apk "$APKSTATIC_URL"; then
+    rm -rf /tmp/apkstatic && mkdir -p /tmp/apkstatic
+    tar -xzf /tmp/apk-tools-static.apk -C /tmp/apkstatic 2>/dev/null || true
+    if [ -x /tmp/apkstatic/sbin/apk.static ]; then
+      /tmp/apkstatic/sbin/apk.static --root /tmp/irfs --arch aarch64 \
+        --allow-untrusted --no-cache --no-scripts \
+        add dropbear busybox-extras 2>&1 | tail -15 | tee -a "$SUMMARY" || true
+    else
+      say "WARN: apk.static not found"
+    fi
+  else
+    say "WARN: apk-tools-static download failed (dropbear/udhcpd missing)"
+  fi
+  [ -x /tmp/irfs/usr/sbin/dropbear ] && say "SSH: dropbear installed" || say "WARN: dropbear missing"
+  [ -x /tmp/irfs/bin/busybox-extras ] && say "DHCP: busybox-extras installed" || say "WARN: busybox-extras missing"
   if [ -d k510/firmware ]; then
     mkdir -p /tmp/irfs/lib/firmware/qcom
     find k510/firmware -maxdepth 2 -type f ! -name 'README*' -exec cp {} /tmp/irfs/lib/firmware/qcom/ \;
