@@ -528,7 +528,7 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t\t.name = "A650",""")
 
 
-    # -------------------------------------------------- A620 GPU bring-up (r120)
+    # -------------------------------------------------- A620 GPU bring-up (r121)
     edit(root, "drivers/gpu/drm/msm/adreno/adreno_gpu.h",
          """static inline int adreno_is_a650(struct adreno_gpu *gpu)
 {
@@ -550,7 +550,7 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
          "#define REG_A6XX_RBBM_GBIF_HALT\t\t\t\t\t0x00000016\n\n"
          "#define REG_A6XX_RBBM_INT_0_STATUS\t\t\t\t0x00000201\n")
 
-    # Watchdog state + include
+    # Watchdog state + stage gate + include
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
          """#include <linux/devfreq.h>
 
@@ -558,8 +558,13 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
 """,
          """#include <linux/devfreq.h>
 #include <linux/workqueue.h>
+#include <linux/moduleparam.h>
 
 #define GPU_PAS_ID 13
+
+static int k7gpu_stage = 99;
+module_param(k7gpu_stage, int, 0644);
+MODULE_PARM_DESC(k7gpu_stage, "K7 GPU r121 early stop stage (99=full)");
 
 static struct delayed_work k7gpu_wd;
 static atomic_t k7gpu_hw_active = ATOMIC_INIT(0);
@@ -587,11 +592,16 @@ static void k7gpu_wd_work(struct work_struct *work)
 \t\t\t  state ? 0x00010111 : 0);
 \t\tgmu_write(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_HYST_CNTL,
 \t\t\t  state ? 0x00005555 : 0);
+\t\tif (k7gpu_stage == 25) {
+\t\t\tdev_err(&gpu->pdev->dev,
+\t\t\t\t"K7GPU: stage 25 stop after CGC gmu writes\\n");
+\t\t\treturn;
+\t\t}
 \t}
 
 \tif (adreno_is_a630(adreno_gpu))""")
 
-    # a6xx_hw_init(): watchdog + OOB check + GBIF halt clear (writes only)
+    # a6xx_hw_init(): watchdog + stage gates + OOB check + GBIF halt clear
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
          """\t/* Make sure the GMU keeps the GPU on while we set it up */
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
@@ -600,7 +610,14 @@ static void k7gpu_wd_work(struct work_struct *work)
          """\tINIT_DELAYED_WORK(&k7gpu_wd, k7gpu_wd_work);
 \tatomic_set(&k7gpu_hw_active, 1);
 \tschedule_delayed_work(&k7gpu_wd, 3 * HZ);
-\tdev_err(&gpu->pdev->dev, "K7GPU: r120 hw_init start\\n");
+\tdev_err(&gpu->pdev->dev, "K7GPU: r121 hw_init start stage=%d\\n",
+\t\tk7gpu_stage);
+\tif (k7gpu_stage <= 0) {
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: stage 0 stop before OOB\\n");
+\t\tatomic_set(&k7gpu_hw_active, 0);
+\t\tcancel_delayed_work(&k7gpu_wd);
+\t\treturn -EINVAL;
+\t}
 
 \t/* Make sure the GMU keeps the GPU on while we set it up */
 \tret = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
@@ -611,14 +628,41 @@ static void k7gpu_wd_work(struct work_struct *work)
 \t\treturn ret;
 \t}
 \tdev_err(&gpu->pdev->dev, "K7GPU: OOB GPU_SET ok\\n");
+\tif (k7gpu_stage <= 1) {
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: stage 1 stop after OOB\\n");
+\t\tret = -EINVAL;
+\t\tgoto out;
+\t}
 
 \tif (a6xx_has_gbif(adreno_gpu)) {
 \t\tgpu_write(gpu, REG_A6XX_GBIF_HALT, 0);
 \t\tgpu_write(gpu, REG_A6XX_RBBM_GBIF_HALT, 0);
 \t\tdev_err(&gpu->pdev->dev, "K7GPU: GBIF halt cleared (writes only)\\n");
 \t}
+\tif (k7gpu_stage <= 2) {
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: stage 2 stop after GBIF\\n");
+\t\tret = -EINVAL;
+\t\tgoto out;
+\t}
 
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""")
+
+    # stage 3 / 25 gate right after a6xx_set_hwcg()
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
+         """\t/* enable hardware clockgating */
+\ta6xx_set_hwcg(gpu, true);
+
+\t/* VBIF/GBIF start*/""",
+         """\t/* enable hardware clockgating */
+\ta6xx_set_hwcg(gpu, true);
+\tif (k7gpu_stage <= 3 || k7gpu_stage == 25) {
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: stage %d stop after set_hwcg\\n",
+\t\t\tk7gpu_stage);
+\t\tret = -EINVAL;
+\t\tgoto out;
+\t}
+
+\t/* VBIF/GBIF start*/""")
 
     # A620 prim_fifo_threshold = 0x00010000 (PC_DBG_ECO_CNTL)
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
@@ -633,16 +677,26 @@ static void k7gpu_wd_work(struct work_struct *work)
 \t\tgpu_write(gpu, REG_A6XX_PC_DBG_ECO_CNTL, 0x00300000);
 \telse if (adreno_is_a640(adreno_gpu))""")
 
-    # pre-CP marker (printk only; no GPU readback)
+    # pre-CP stage 4 gate and marker
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
          """\t/* Enable the SQE_to start the CP engine */
 \tgpu_write(gpu, REG_A6XX_CP_SQE_CNTL, 1);""",
          """\tdev_err(&gpu->pdev->dev, "K7GPU: pre-cp writes done (no readback)\\n");
+\tif (k7gpu_stage <= 4) {
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: stage 4 stop before CP_SQE\\n");
+\t\tret = -EINVAL;
+\t\tgoto out;
+\t}
 
 \t/* Enable the SQE_to start the CP engine */
-\tgpu_write(gpu, REG_A6XX_CP_SQE_CNTL, 1);""")
+\tgpu_write(gpu, REG_A6XX_CP_SQE_CNTL, 1);
+\tif (k7gpu_stage == 45) {
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: stage 45 stop after CP_SQE write\\n");
+\t\tret = -EINVAL;
+\t\tgoto out;
+\t}""")
 
-    # a6xx_cp_init(): only GMU reads on timeout (no GPU core reads)
+    # a6xx_cp_init(): stage 5 gate before GMU dump, only GMU reads on timeout
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
          """\ta6xx_flush(gpu, ring);
 \treturn a6xx_idle(gpu, ring) ? 0 : -EINVAL;
@@ -650,6 +704,12 @@ static void k7gpu_wd_work(struct work_struct *work)
          """\ta6xx_flush(gpu, ring);
 \tif (a6xx_idle(gpu, ring))
 \t\treturn 0;
+
+\tif (k7gpu_stage <= 5) {
+\t\tdev_err(&gpu->pdev->dev,
+\t\t\t"K7GPU: cp_init timed out, stage 5 stop before dump\\n");
+\t\treturn -EINVAL;
+\t}
 
 \tdev_err(&gpu->pdev->dev, "K7GPU: cp_init fail (GMU-only dump)\\n");
 \t{
