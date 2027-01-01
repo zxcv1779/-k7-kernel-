@@ -528,7 +528,7 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t\t.name = "A650",""")
 
 
-    # -------------------------------------------------- A620 GPU bring-up (r119)
+    # -------------------------------------------------- A620 GPU bring-up (r120)
     edit(root, "drivers/gpu/drm/msm/adreno/adreno_gpu.h",
          """static inline int adreno_is_a650(struct adreno_gpu *gpu)
 {
@@ -544,11 +544,6 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
        return gpu->revn == 650 && gpu->rev.core == 6 &&
               gpu->rev.major == 2 && gpu->rev.minor == 0;
 }""")
-
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.xml.h",
-         "#define REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF\t\t\t0x000050f0\n",
-         "#define REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF\t\t\t0x000050f0\n\n"
-         "#define REG_A6XX_GPU_GMU_CX_GMU_CX_FALNEXT_INTF\t\t0x000050f1\n")
 
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx.xml.h",
          "#define REG_A6XX_RBBM_INT_0_STATUS\t\t\t\t0x00000201\n",
@@ -572,7 +567,7 @@ static atomic_t k7gpu_hw_active = ATOMIC_INIT(0);
 static void k7gpu_wd_work(struct work_struct *work)
 {
 \tif (atomic_cmpxchg(&k7gpu_hw_active, 1, 0) == 1)
-\t\tpanic("K7GPU: hw_init stuck for 8s (GPU register access hang)");
+\t\tpanic("K7GPU: hw_init stuck for 3s (GPU register access hang)");
 }
 """)
 
@@ -604,8 +599,8 @@ static void k7gpu_wd_work(struct work_struct *work)
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""",
          """\tINIT_DELAYED_WORK(&k7gpu_wd, k7gpu_wd_work);
 \tatomic_set(&k7gpu_hw_active, 1);
-\tschedule_delayed_work(&k7gpu_wd, 8 * HZ);
-\tdev_err(&gpu->pdev->dev, "K7GPU: r119 hw_init start\\n");
+\tschedule_delayed_work(&k7gpu_wd, 3 * HZ);
+\tdev_err(&gpu->pdev->dev, "K7GPU: r120 hw_init start\\n");
 
 \t/* Make sure the GMU keeps the GPU on while we set it up */
 \tret = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
@@ -615,11 +610,12 @@ static void k7gpu_wd_work(struct work_struct *work)
 \t\tcancel_delayed_work(&k7gpu_wd);
 \t\treturn ret;
 \t}
-\tdev_err(&gpu->pdev->dev, "K7GPU: OOB GPU_SET ok, clearing GBIF halt\\n");
+\tdev_err(&gpu->pdev->dev, "K7GPU: OOB GPU_SET ok\\n");
 
 \tif (a6xx_has_gbif(adreno_gpu)) {
 \t\tgpu_write(gpu, REG_A6XX_GBIF_HALT, 0);
 \t\tgpu_write(gpu, REG_A6XX_RBBM_GBIF_HALT, 0);
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: GBIF halt cleared (writes only)\\n");
 \t}
 
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""")
@@ -708,44 +704,6 @@ out:
 \tcancel_delayed_work(&k7gpu_wd);
 \t/*
 \t * Tell the GMU that we are done touching the GPU and it can start power""")
-
-    # a6xx_gmu_fw_start(): A620 FALNEXT vote + CM3_CFG
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.c",
-         """\tif (adreno_is_a650(adreno_gpu))
-\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF, 1);""",
-         """\tif (adreno_is_a650(adreno_gpu)) {
-\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF, 1);
-\t\tif (adreno_is_a620(adreno_gpu))
-\t\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FALNEXT_INTF, 1);
-\t}""")
-
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.c",
-         """\tgmu_write(gmu, REG_A6XX_GMU_CM3_FW_INIT_RESULT, 0);
-\tgmu_write(gmu, REG_A6XX_GMU_CM3_BOOT_CONFIG, 0x02);""",
-         """\tgmu_write(gmu, REG_A6XX_GMU_CM3_FW_INIT_RESULT, 0);
-\tgmu_write(gmu, REG_A6XX_GMU_CM3_BOOT_CONFIG, 0x02);
-\tif (adreno_is_a620(adreno_gpu))
-\t\tgmu_write(gmu, REG_A6XX_GMU_CM3_CFG, 0x4052);""")
-
-    # a6xx_gmu_resume(): GMU-only log after HFI start
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.c",
-         """\tret = a6xx_hfi_start(gmu, status);
-\tif (ret)
-\t\tgoto out;
-
-\t/*
-\t * Turn on the GMU firmware fault interrupt after we know the boot""",
-         """\tret = a6xx_hfi_start(gmu, status);
-\tif (ret)
-\t\tgoto out;
-
-\tdev_err(gmu->dev, "K7GPU: hfi_start ok status=%d gmu_pwr=%08x gmu_intr=%08x\\n",
-\t\tstatus,
-\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
-\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));
-
-\t/*
-\t * Turn on the GMU firmware fault interrupt after we know the boot""")
 
     # ------------------------------------------------------------------ display
     # SM7250 MDSS/DPU 6.1 + DSI 6G v2 host + 7nm PHY + dispcc + panel backport
