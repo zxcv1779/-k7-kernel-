@@ -1,29 +1,28 @@
 #!/usr/bin/env python3
-"""A620 GPU bring-up r119.
+"""A620 GPU bring-up r120.
 
-r118 booted to a black screen (no fbdev, no USB): its extra GPU register
-readbacks almost certainly stalled the AHB bus while the GPU/CP was not
-answering.  r119 keeps only posted GPU writes and GMU-only reads (GMU is
-alive, HFI already answers) and adds a delayed-work watchdog in a6xx_hw_init
-that panics after 8 s if hw_init gets stuck; panic() snapshots the full
-dmesg ring into pstore (dmesg-ramoops-0, which TWRP does not overwrite), so
-the exact stuck stage can still be read after a black-screen hang.
+r119 still booted to a black screen and produced no dmesg-ramoops panic
+record; its only changes before a6xx_hw_init were in a6xx_gmu.c (FALNEXT,
+CM3_CFG, hfi_start log).  r120 leaves a6xx_gmu.c completely untouched so
+everything before a6xx_hw_init is identical to the working r116.
 
-Changes vs r116 (PCLM50 A620):
-  * clear GBIF_HALT / RBBM_GBIF_HALT at hw_init start (mainline does this;
-    only posted writes, no readback)
-  * PC_DBG_ECO_CNTL = 0x00010000 (A620 prim_fifo_threshold)
-  * GMU AO CGC registers for A620 (0x20202 / 0x10111 / 0x5555)
-  * FALNEXT_INTF vote + CM3_CFG = 0x4052 on A620
-  * 8 s hw_init watchdog panic + GMU-only stage logs; no new GPU reads
-  * cmd-db PDC block from r117 stays removed (hardcoded 5.10 PDC values)
+Inside a6xx_hw_init:
+  * schedule a 3 s watchdog panic at the very start (covers OOB, GBIF,
+    hwcg, PC_DBG and CP init); panic writes the full dmesg to pstore
+    dmesg-ramoops-0, which TWRP leaves alone
+  * print stage markers (printk only)
+  * clear GBIF_HALT / RBBM_GBIF_HALT with posted writes only (no readback)
+  * A620 PC_DBG_ECO_CNTL = 0x00010000 (prim_fifo_threshold)
+  * A620 GMU AO CGC writes in a6xx_set_hwcg (GMU writes only)
+  * on CP timeout dump GMU registers only (no GPU core register reads)
+  * cancel watchdog on every hw_init exit
 """
 import os
 
 p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apply.py")
 s = open(p, encoding="utf-8").read()
-if "A620 GPU bring-up (r119)" in s:
-    print("a620_gpu_inject r119 already applied")
+if "A620 GPU bring-up (r120)" in s:
+    print("a620_gpu_inject r120 already applied")
     raise SystemExit(0)
 
 # Drop the r117 cmd-db PDC block if present.
@@ -33,7 +32,7 @@ if start != -1 and end != -1:
     s = s[:start] + s[end:]
     print("removed r117 PDC cmd-db block")
 
-# Drop any earlier r118/r119 A620 GPU block written back by CI.
+# Drop any earlier A620 GPU block written back by CI.
 for tag in ("A620 GPU bring-up (r118)", "A620 GPU bring-up (r119)"):
     i = s.find("    # -------------------------------------------------- " + tag)
     if i != -1:
@@ -44,7 +43,7 @@ for tag in ("A620 GPU bring-up (r118)", "A620 GPU bring-up (r119)"):
 
 anchor = "    # ------------------------------------------------------------------ display\n"
 assert anchor in s, "display anchor missing"
-block = r'''    # -------------------------------------------------- A620 GPU bring-up (r119)
+block = r'''    # -------------------------------------------------- A620 GPU bring-up (r120)
     edit(root, "drivers/gpu/drm/msm/adreno/adreno_gpu.h",
          """static inline int adreno_is_a650(struct adreno_gpu *gpu)
 {
@@ -60,11 +59,6 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
        return gpu->revn == 650 && gpu->rev.core == 6 &&
               gpu->rev.major == 2 && gpu->rev.minor == 0;
 }""")
-
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.xml.h",
-         "#define REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF\t\t\t0x000050f0\n",
-         "#define REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF\t\t\t0x000050f0\n\n"
-         "#define REG_A6XX_GPU_GMU_CX_GMU_CX_FALNEXT_INTF\t\t0x000050f1\n")
 
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx.xml.h",
          "#define REG_A6XX_RBBM_INT_0_STATUS\t\t\t\t0x00000201\n",
@@ -88,7 +82,7 @@ static atomic_t k7gpu_hw_active = ATOMIC_INIT(0);
 static void k7gpu_wd_work(struct work_struct *work)
 {
 \tif (atomic_cmpxchg(&k7gpu_hw_active, 1, 0) == 1)
-\t\tpanic("K7GPU: hw_init stuck for 8s (GPU register access hang)");
+\t\tpanic("K7GPU: hw_init stuck for 3s (GPU register access hang)");
 }
 """)
 
@@ -120,8 +114,8 @@ static void k7gpu_wd_work(struct work_struct *work)
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""",
          """\tINIT_DELAYED_WORK(&k7gpu_wd, k7gpu_wd_work);
 \tatomic_set(&k7gpu_hw_active, 1);
-\tschedule_delayed_work(&k7gpu_wd, 8 * HZ);
-\tdev_err(&gpu->pdev->dev, "K7GPU: r119 hw_init start\\n");
+\tschedule_delayed_work(&k7gpu_wd, 3 * HZ);
+\tdev_err(&gpu->pdev->dev, "K7GPU: r120 hw_init start\\n");
 
 \t/* Make sure the GMU keeps the GPU on while we set it up */
 \tret = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
@@ -131,11 +125,12 @@ static void k7gpu_wd_work(struct work_struct *work)
 \t\tcancel_delayed_work(&k7gpu_wd);
 \t\treturn ret;
 \t}
-\tdev_err(&gpu->pdev->dev, "K7GPU: OOB GPU_SET ok, clearing GBIF halt\\n");
+\tdev_err(&gpu->pdev->dev, "K7GPU: OOB GPU_SET ok\\n");
 
 \tif (a6xx_has_gbif(adreno_gpu)) {
 \t\tgpu_write(gpu, REG_A6XX_GBIF_HALT, 0);
 \t\tgpu_write(gpu, REG_A6XX_RBBM_GBIF_HALT, 0);
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: GBIF halt cleared (writes only)\\n");
 \t}
 
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""")
@@ -225,45 +220,7 @@ out:
 \t/*
 \t * Tell the GMU that we are done touching the GPU and it can start power""")
 
-    # a6xx_gmu_fw_start(): A620 FALNEXT vote + CM3_CFG
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.c",
-         """\tif (adreno_is_a650(adreno_gpu))
-\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF, 1);""",
-         """\tif (adreno_is_a650(adreno_gpu)) {
-\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF, 1);
-\t\tif (adreno_is_a620(adreno_gpu))
-\t\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FALNEXT_INTF, 1);
-\t}""")
-
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.c",
-         """\tgmu_write(gmu, REG_A6XX_GMU_CM3_FW_INIT_RESULT, 0);
-\tgmu_write(gmu, REG_A6XX_GMU_CM3_BOOT_CONFIG, 0x02);""",
-         """\tgmu_write(gmu, REG_A6XX_GMU_CM3_FW_INIT_RESULT, 0);
-\tgmu_write(gmu, REG_A6XX_GMU_CM3_BOOT_CONFIG, 0x02);
-\tif (adreno_is_a620(adreno_gpu))
-\t\tgmu_write(gmu, REG_A6XX_GMU_CM3_CFG, 0x4052);""")
-
-    # a6xx_gmu_resume(): GMU-only log after HFI start
-    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.c",
-         """\tret = a6xx_hfi_start(gmu, status);
-\tif (ret)
-\t\tgoto out;
-
-\t/*
-\t * Turn on the GMU firmware fault interrupt after we know the boot""",
-         """\tret = a6xx_hfi_start(gmu, status);
-\tif (ret)
-\t\tgoto out;
-
-\tdev_err(gmu->dev, "K7GPU: hfi_start ok status=%d gmu_pwr=%08x gmu_intr=%08x\\n",
-\t\tstatus,
-\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
-\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));
-
-\t/*
-\t * Turn on the GMU firmware fault interrupt after we know the boot""")
-
 '''
 s = s.replace(anchor, block + anchor, 1)
 open(p, "w", encoding="utf-8").write(s)
-print("a620_gpu_inject r119 injected")
+print("a620_gpu_inject r120 injected")
