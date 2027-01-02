@@ -1887,6 +1887,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     print("K7DBG r67_inject done fb_helper len", len(_r67s))
 
     k7_r127_diag(root)
+    k7_r128_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2006,26 +2007,121 @@ def k7_r127_diag(root):
             "\t}\n\n"
             "\tif ((k7gpu_ops & 1) && a6xx_has_gbif(adreno_gpu)) {\n"
         ),
-        (
-            "\tif (k7gpu_ops & 8) {\n"
-            "\t\tdev_err(&gpu->pdev->dev,\n"
-            "\t\t\t\"K7GPU: fail gx_on=%d",
-            "\t{\n"
-            "\t\tvoid __iomem *k7cc = ioremap(0x3d91000, 0x2000);\n"
-            "\t\tif (k7cc) {\n"
-            "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r127 cc gxgdscr=%08x cxgdscr=%08x gxclamp=%08x gxswrst=%08x cxbus=%08x cxswrst=%08x\\n\",\n"
-            "\t\t\t\treadl(k7cc + 0x100c), readl(k7cc + 0x106c),\n"
-            "\t\t\t\treadl(k7cc + 0x1508), readl(k7cc + 0x1008),\n"
-            "\t\t\t\treadl(k7cc + 0x1540), readl(k7cc + 0x1068));\n"
-            "\t\t\tiounmap(k7cc);\n"
-            "\t\t}\n"
-            "\t}\n\n"
-            "\tif (k7gpu_ops & 8) {\n"
-            "\t\tdev_err(&gpu->pdev->dev,\n"
-            "\t\t\t\"K7GPU: fail gx_on=%d"
-        ),
     ])
 
+
+def k7_r128_gpufix(root):
+    """K7 r128: fix GPUCC GDSC wait fields + corrected GPUCC/PDC dumps."""
+    # Match vendor/mainline GDSC timing:
+    # CX rest=2/few=8/clk_dis=8 (vendor qcom,clk-dis-wait-val=8);
+    # GX defaults rest=2/few=8/clk_dis=2 (remove our earlier 2/2/2 override).
+    edit(root, "drivers/clk/qcom/gpucc-sm7250.c",
+         """static struct gdsc gpu_cx_gdsc = {
+\t.gdscr = 0x106c,
+\t.gds_hw_ctrl = 0x1540,
+\t.en_rest_wait_val = 0x2,
+\t.en_few_wait_val = 0x2,
+\t.clk_dis_wait_val = 0x8,""",
+         """static struct gdsc gpu_cx_gdsc = {
+\t.gdscr = 0x106c,
+\t.gds_hw_ctrl = 0x1540,
+\t.en_rest_wait_val = 0x2,
+\t.en_few_wait_val = 0x8,
+\t.clk_dis_wait_val = 0x8,""")
+
+    edit(root, "drivers/clk/qcom/gpucc-sm7250.c",
+         """static struct gdsc gpu_gx_gdsc = {
+\t.gdscr = 0x100c,
+\t.clamp_io_ctrl = 0x1508,
+\t.en_rest_wait_val = 0x2,
+\t.en_few_wait_val = 0x2,
+\t.clk_dis_wait_val = 0x2,
+\t.pd = {""",
+         """static struct gdsc gpu_gx_gdsc = {
+\t.gdscr = 0x100c,
+\t.clamp_io_ctrl = 0x1508,
+\t.pd = {""")
+
+    # Add GPUCC/PDC dump helpers before k7_cp_fail_dump.
+    anchor = "static void k7_cp_fail_dump(struct msm_gpu *gpu, struct msm_ringbuffer *ring)\n{\n"
+    helpers = """static void k7_cc_dump(struct device *dev, const char *tag)
+{
+\tvoid __iomem *cc = ioremap(0x3d90000, 0x9000);
+
+\tif (!cc)
+\t\treturn;
+\tdev_err(dev, "K7GPU: r128 %s cc gxgdscr=%08x gxcfg=%08x cxgdscr=%08x cxhw=%08x gxclamp=%08x gxrst=%08x cxrst=%08x gxclk=%08x gxvsen=%08x cxclk=%08x ahb=%08x sleep=%08x smmuvote=%08x\\n",
+\t\ttag,
+\t\treadl(cc + 0x100c), readl(cc + 0x1010),
+\t\treadl(cc + 0x106c), readl(cc + 0x1540),
+\t\treadl(cc + 0x1508), readl(cc + 0x1008),
+\t\treadl(cc + 0x1068), readl(cc + 0x1064),
+\t\treadl(cc + 0x1058), readl(cc + 0x1098),
+\t\treadl(cc + 0x1078), readl(cc + 0x1090),
+\t\treadl(cc + 0x5000));
+\tiounmap(cc);
+}
+
+static void k7_pdc_dump(struct device *dev, const char *tag)
+{
+\tvoid __iomem *pdc = ioremap(0x0b290000, 0x10000);
+
+\tif (!pdc)
+\t\treturn;
+\tdev_err(dev, "K7GPU: r128 %s pdc t1en=%08x t1a0=%08x t1d0=%08x t1a3=%08x t1d3=%08x t3en=%08x t3a0=%08x t3d0=%08x t3a3=%08x t3d3=%08x en=%08x\\n",
+\t\ttag,
+\t\treadl(pdc + (0x1573 << 2)),
+\t\treadl(pdc + (0x1576 << 2)), readl(pdc + (0x1577 << 2)),
+\t\treadl(pdc + ((0x1576 + 12) << 2)), readl(pdc + ((0x1577 + 12) << 2)),
+\t\treadl(pdc + (0x15d7 << 2)),
+\t\treadl(pdc + (0x15da << 2)), readl(pdc + (0x15db << 2)),
+\t\treadl(pdc + ((0x15da + 12) << 2)), readl(pdc + ((0x15db + 12) << 2)),
+\t\treadl(pdc + (0x1140 << 2)));
+\tiounmap(pdc);
+}
+
+"""
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c", anchor, helpers + anchor)
+
+    # Dump before/after OOB GPU_SET (replace r127 oob print block).
+    old_oob = """\t/* Make sure the GMU keeps the GPU on while we set it up */
+\t{
+\t\tint k7oob = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: r127 oob_gpu ret=%d gx=%08x rpmh=%08x intr=%08x\\n",
+\t\t\tk7oob,
+\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),
+\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
+\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));
+\t}
+"""
+    new_oob = """\t/* Make sure the GMU keeps the GPU on while we set it up */
+\t{
+\t\tint k7oob;
+
+\t\tk7_cc_dump(&gpu->pdev->dev, "pre");
+\t\tk7oob = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: r128 oob_gpu ret=%d gx=%08x rpmh=%08x intr=%08x\\n",
+\t\t\tk7oob,
+\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),
+\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
+\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));
+\t\tk7_cc_dump(&gpu->pdev->dev, "post");
+\t\tk7_pdc_dump(&gpu->pdev->dev, "post");
+\t}
+"""
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c", old_oob, new_oob)
+
+    # At CP timeout failure, dump corrected GPUCC + PDC state.
+    old_fail = """\tif (k7gpu_ops & 8) {
+\t\tdev_err(&gpu->pdev->dev,
+\t\t\t"K7GPU: fail gx_on=%d"""
+    new_fail = """\tk7_cc_dump(&gpu->pdev->dev, "fail");
+\tk7_pdc_dump(&gpu->pdev->dev, "fail");
+
+\tif (k7gpu_ops & 8) {
+\t\tdev_err(&gpu->pdev->dev,
+\t\t\t"K7GPU: fail gx_on=%d"""
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c", old_fail, new_fail)
 
 if __name__ == "__main__":
     main()
