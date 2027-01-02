@@ -1893,6 +1893,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     k7_r132_gpufix(root)
     k7_r133_gpufix(root)
     k7_r134_gpufix(root)
+    k7_r135_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2512,6 +2513,26 @@ def k7_r134_gpufix(root):
          "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
          "\t\t}\n")
 
+
+def k7_r135_gpufix(root):
+    # K7 r135: enable PDC 4th TCS command slot (vrm.soc) via CMD_ENABLE_BANK bit3.
+    gmu = "drivers/gpu/drm/msm/adreno/a6xx_gmu.c"
+    cond = "(vrm_resource_addr && adreno_is_a620(adreno_gpu)) ? 0xf : 7"
+
+    edit(root, gmu,
+         "\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS1_CMD_ENABLE_BANK, 7);\n",
+         "\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS1_CMD_ENABLE_BANK, " + cond + ");\n")
+
+    edit(root, gmu,
+         "\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD_ENABLE_BANK, 7);\n"
+         "\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD_WAIT_FOR_CMPL_BANK, 0);\n",
+         "\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD_ENABLE_BANK, " + cond + ");\n"
+         "\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD_WAIT_FOR_CMPL_BANK, 0);\n"
+         "\tif (adreno_is_a620(adreno_gpu))\n"
+         "\t\tdev_err(gmu->dev, \"K7GPU: r135 pdc bank t1=%08x t3=%08x vrm=%x\\n\",\n"
+         "\t\t\treadl(pdcptr + (REG_A6XX_PDC_GPU_TCS1_CMD_ENABLE_BANK << 2)),\n"
+         "\t\t\treadl(pdcptr + (REG_A6XX_PDC_GPU_TCS3_CMD_ENABLE_BANK << 2)),\n"
+         "\t\t\tvrm_resource_addr);\n")
 
 if __name__ == "__main__":
     main()
