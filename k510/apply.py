@@ -1894,6 +1894,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     k7_r133_gpufix(root)
     k7_r134_gpufix(root)
     k7_r135_gpufix(root)
+    k7_r136_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2533,6 +2534,76 @@ def k7_r135_gpufix(root):
          "\t\t\treadl(pdcptr + (REG_A6XX_PDC_GPU_TCS1_CMD_ENABLE_BANK << 2)),\n"
          "\t\t\treadl(pdcptr + (REG_A6XX_PDC_GPU_TCS3_CMD_ENABLE_BANK << 2)),\n"
          "\t\t\tvrm_resource_addr);\n")
+
+
+def k7_r136_gpufix(root):
+    """K7 r136: vendor K7 GPU chipid 0x06020000 + pre-start GBIF halt clear + GMU log/pll dump."""
+    gmu = "drivers/gpu/drm/msm/adreno/a6xx_gmu.c"
+    gpu = "drivers/gpu/drm/msm/adreno/a6xx_gpu.c"
+
+    # 1) Vendor lito-gpu.dtsi declares qcom,chipid=<0x06020000> (620.0), while our
+    # old DTB said qcom,adreno-620.1 -> chipid 0x06020200/0x06020100. Use vendor value.
+    edit(root, gmu,
+         "\tchipid |= adreno_gpu->rev.patchid << 8;\n",
+         "\tchipid |= adreno_gpu->rev.patchid << 8;\n"
+         "\tif (adreno_is_a620(adreno_gpu))\n"
+         "\t\tchipid = 0x06020000;\n")
+
+    # 2) Vendor a6xx_gmu_start clears GBIF_HALT before releasing CM3 reset.
+    edit(root, gmu,
+         "\t/* Set up the lowest idle level on the GMU */\n"
+         "\ta6xx_gmu_power_config(gmu);\n\n"
+         "\tret = a6xx_gmu_start(gmu);\n"
+         "\tif (ret)\n"
+         "\t\treturn ret;\n",
+         "\t/* Set up the lowest idle level on the GMU */\n"
+         "\ta6xx_gmu_power_config(gmu);\n\n"
+         "\tif (adreno_is_a620(adreno_gpu)) {\n"
+         "\t\tstruct msm_gpu *k7gpu = &a6xx_gpu->base.base;\n"
+         "\t\tgpu_write(k7gpu, REG_A6XX_GBIF_HALT, 0);\n"
+         "\t\tdev_err(gmu->dev, \"K7GPU: r136 pre_start gbif=%08x chipid=%08x\\n\",\n"
+         "\t\t\tgpu_read(k7gpu, REG_A6XX_GBIF_HALT), chipid);\n"
+         "\t}\n\n"
+         "\tret = a6xx_gmu_start(gmu);\n"
+         "\tif (ret)\n"
+         "\t\treturn ret;\n"
+         "\tif (adreno_is_a620(adreno_gpu))\n"
+         "\t\tdev_err(gmu->dev, \"K7GPU: r136 post_start dtcm=%08x cm3cfg=%08x rpmh=%08x gxv=%08x mxv=%08x sfr=%08x\\n\",\n"
+         "\t\t\tgmu_read(gmu, REG_A6XX_GMU_CM3_DTCM_START + (0x3fdc >> 2)),\n"
+         "\t\t\tgmu_read(gmu, REG_A6XX_GMU_CM3_CFG),\n"
+         "\t\t\tgmu_read(gmu, 0x50ec), gmu_read(gmu, 0x23f9), gmu_read(gmu, 0x23fa),\n"
+         "\t\t\tgmu_read(gmu, REG_A6XX_GMU_HFI_SFR_ADDR));\n")
+
+    # 3) GMU log + GPUCC PLL0 dump helper (top-level, before k7_cp_fail_dump).
+    anchor = "static void k7_cp_fail_dump(struct msm_gpu *gpu, struct msm_ringbuffer *ring)\n{\n"
+    helper = """static void k7_r136_dump(struct device *dev, struct a6xx_gmu *gmu)
+{
+\tvoid __iomem *cc;
+
+\tif (gmu && gmu->log.virt) {
+\t\tu32 *p = gmu->log.virt;
+\t\tdev_err(dev, "K7GPU: r136 gmulog iova=%llx first=%08x %08x %08x %08x %08x %08x %08x %08x\\n",
+\t\t\t(unsigned long long)gmu->log.iova, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
+\t\tprint_hex_dump(KERN_ERR, "K7GMULOG: ", DUMP_PREFIX_OFFSET, 16, 1, p, 1024, false);
+\t}
+\tcc = ioremap(0x3d90000, 0x9000);
+\tif (cc) {
+\t\tdev_err(dev, "K7GPU: r136 pll0 mode=%08x l=%08x a=%08x u=%08x cfg=%08x st=%08x | pll1 mode=%08x l=%08x st=%08x\\n",
+\t\t\treadl(cc + 0x0), readl(cc + 0x4), readl(cc + 0x8), readl(cc + 0x10),
+\t\t\treadl(cc + 0x14), readl(cc + 0x24),
+\t\t\treadl(cc + 0x100), readl(cc + 0x104), readl(cc + 0x124));
+\t\tiounmap(cc);
+\t}
+}
+
+"""
+    edit(root, gpu, anchor, helper + anchor)
+    edit(root, gpu,
+         "\tk7_cc_dump(&gpu->pdev->dev, \"fail\");\n"
+         "\tk7_pdc_dump(&gpu->pdev->dev, \"fail\");\n",
+         "\tk7_cc_dump(&gpu->pdev->dev, \"fail\");\n"
+         "\tk7_pdc_dump(&gpu->pdev->dev, \"fail\");\n"
+         "\tk7_r136_dump(&gpu->pdev->dev, gmu);\n")
 
 if __name__ == "__main__":
     main()
