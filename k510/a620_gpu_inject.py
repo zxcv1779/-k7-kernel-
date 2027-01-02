@@ -59,15 +59,21 @@ NEW_FUNC = r'''def k7_r130_gpufix(root):
 p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apply.py")
 s = open(p, encoding="utf-8", errors="surrogateescape").read()
 
+# r130 supersedes r129: never invoke r129 even if a previous build's
+# publish step committed its call into k510/apply.py.
+s = s.replace("    k7_r129_gpufix(root)\n", "")
+call_anchor = "    k7_r128_gpufix(root)\n"
+assert s.count(call_anchor) == 1, "r128 call anchor missing"
+
 if "def k7_r130_gpufix(root):" not in s:
-    call_anchor = "    k7_r128_gpufix(root)\n"
-    assert s.count(call_anchor) == 1, "r128 call anchor missing"
-    s = s.replace(call_anchor, call_anchor + "    k7_r130_gpufix(root)\n", 1)
     end_anchor = 'if __name__ == "__main__":\n'
     assert s.count(end_anchor) == 1, "end anchor missing"
     s = s.replace(end_anchor, NEW_FUNC + "\n" + end_anchor, 1)
-    print("a620_gpu_inject r130 patches injected")
-else:
-    print("a620_gpu_inject r130 already present")
+    print("a620_gpu_inject r130 function injected")
+
+# Ensure exactly one r130 call, immediately after r128.
+s = s.replace("    k7_r130_gpufix(root)\n", "")
+s = s.replace(call_anchor, call_anchor + "    k7_r130_gpufix(root)\n", 1)
+print("a620_gpu_inject r130 call order fixed")
 
 open(p, "w", encoding="utf-8", errors="surrogateescape").write(s)
