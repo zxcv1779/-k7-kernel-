@@ -864,7 +864,7 @@ static void k7_cp_fail_dump(struct msm_gpu *gpu, struct msm_ringbuffer *ring)
 \tif (k7gpu_ops & 8) {
 \t\tdev_err(&gpu->pdev->dev,
 \t\t\t"K7GPU: fail gx_on=%d rptr_reg=%08x shadow0=%08x wptr=%u sp=%08x gmu pwr=%08x intr=%08x ao=%08x cgc=%08x/%08x/%08x wfi=%08x rpmh=%08x\\n",
-\t\t\tgx_on, rptr, shadow0, ring->memptrs->wptr,
+\t\t\tgx_on, rptr, shadow0, (u32)(ring->next - ring->start),
 \t\t\tgmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),
 \t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
 \t\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO),
