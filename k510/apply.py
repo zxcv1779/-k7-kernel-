@@ -528,7 +528,7 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t\t.name = "A650",""")
 
 
-    # -------------------------------------------------- A620 GPU bring-up (r124)
+    # -------------------------------------------------- A620 GPU bring-up (r125)
     edit(root, "drivers/gpu/drm/msm/adreno/adreno_gpu.h",
          """static inline int adreno_is_a650(struct adreno_gpu *gpu)
 {
@@ -553,7 +553,7 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gmu.xml.h",
          "#define REG_A6XX_GPU_GMU_AO_GMU_CGC_MODE_CNTL\t\t\t0x00009309\n",
          "#define REG_A6XX_GPU_GMU_AO_GMU_CGC_MODE_CNTL\t\t\t0x00009309\n"
-         "#define REG_A6XX_GMU_CX_GMU_WFI_CONFIG\t\t\t\t0x0001f802\n")
+         "#define REG_A6XX_GMU_CX_GMU_WFI_CONFIG\t\t\t\t0x00005002\n")
 
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
          """#include <linux/devfreq.h>
@@ -567,7 +567,7 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
 
 static int k7gpu_ops;
 module_param(k7gpu_ops, int, 0644);
-MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r124 optional ops bitmask (0=r116 path)");
+MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r125 optional ops bitmask (0=r116 path)");
 """)
 
     # a6xx_set_hwcg(): A620 GMU AO clock gating + WFI config (bit1)
@@ -599,7 +599,7 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r124 optional ops bitmask (0=r116 path)");
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
 
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""",
-         """\tdev_err(&gpu->pdev->dev, "K7GPU: r124 hw_init ops=%d\\n", k7gpu_ops);
+         """\tdev_err(&gpu->pdev->dev, "K7GPU: r125 hw_init ops=%d\\n", k7gpu_ops);
 
 \t/* Make sure the GMU keeps the GPU on while we set it up */
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
