@@ -127,65 +127,65 @@ CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
 CONFIG_FONT_8x16=y
 == [4/8] build Image + dtb (this is the long step) ==
 ========== KERNEL BUILD: ERRORS SUMMARIES ==========
-3012:/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/drivers/gpu/drm/msm/adreno/a6xx_gpu.c:766:62: error: 'struct msm_rbmemptrs' has no member named 'wptr'; did you mean 'rptr'?
-3019:make[5]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:286: drivers/gpu/drm/msm/adreno/a6xx_gpu.o] Error 1
-3623:make[4]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu/drm/msm] Error 2
-3980:make[3]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu/drm] Error 2
-3982:make[2]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu] Error 2
+3040:/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/drivers/gpu/drm/msm/adreno/a6xx_gpu.c:766:62: error: 'struct msm_rbmemptrs' has no member named 'wptr'; did you mean 'rptr'?
+3046:make[5]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:286: drivers/gpu/drm/msm/adreno/a6xx_gpu.o] Error 1
+3648:make[4]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu/drm/msm] Error 2
+3994:make[3]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu/drm] Error 2
+3996:make[2]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/scripts/Makefile.build:503: drivers/gpu] Error 2
 4690:make[1]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/Makefile:1853: drivers] Error 2
 4693:make: *** [Makefile:192: __sub-make] Error 2
 ========== KERNEL BUILD: TAIL 60 ==========
+  AR      drivers/iio/position/built-in.a
+  AR      drivers/iio/potentiometer/built-in.a
+  AR      drivers/iio/potentiostat/built-in.a
+  AR      drivers/iio/pressure/built-in.a
+  AR      drivers/iio/proximity/built-in.a
+  AR      drivers/iio/resolver/built-in.a
+  CC      drivers/perf/hisilicon/hisi_uncore_ddrc_pmu.o
   AR      drivers/iio/temperature/built-in.a
   AR      drivers/iio/trigger/built-in.a
   CC      drivers/iio/industrialio-core.o
-  CC      drivers/mailbox/qcom-ipcc.o
-  AR      drivers/memory/built-in.a
-  CC      drivers/ras/ras.o
-  CC      drivers/perf/hisilicon/hisi_uncore_ddrc_pmu.o
-  AR      drivers/mailbox/built-in.a
-  CC      drivers/iio/industrialio-event.o
-  CC      drivers/ras/debugfs.o
   AR      drivers/ras/built-in.a
-  CC      drivers/perf/arm_pmu.o
-  AR      drivers/hwtracing/intel_th/built-in.a
   CC      drivers/perf/arm_pmu_platform.o
+  CC      drivers/iio/industrialio-event.o
   AR      drivers/perf/hisilicon/built-in.a
-  CC      drivers/iio/inkern.o
-  CC      drivers/nvmem/core.o
+  AR      drivers/hwtracing/intel_th/built-in.a
   CC      drivers/perf/arm_pmu_acpi.o
-  CC      drivers/iio/industrialio-buffer.o
+  CC      drivers/nvmem/core.o
+  CC      drivers/fpga/fpga-mgr.o
+  CC      drivers/iio/inkern.o
   CC      drivers/perf/qcom_l2_pmu.o
   CC      drivers/nvmem/bcm-ocotp.o
-  CC      drivers/fpga/fpga-mgr.o
-  CC      drivers/perf/qcom_l3_pmu.o
-  CC      drivers/iio/industrialio-trigger.o
-  CC      drivers/nvmem/imx-ocotp.o
   AR      drivers/fpga/built-in.a
+  CC      drivers/iio/industrialio-buffer.o
   CC      drivers/tee/optee/core.o
-  CC      drivers/nvmem/imx-ocotp-scu.o
-  AR      drivers/iio/built-in.a
-  CC      drivers/mux/core.o
-  AR      drivers/perf/built-in.a
-  CC      drivers/tee/tee_core.o
+  CC      drivers/perf/qcom_l3_pmu.o
+  CC      drivers/nvmem/imx-ocotp.o
   CC      drivers/tee/optee/call.o
-  CC      drivers/nvmem/qfprom.o
-  CC      drivers/mux/mmio.o
+  CC      drivers/nvmem/imx-ocotp-scu.o
+  CC      drivers/iio/industrialio-trigger.o
+  AR      drivers/perf/built-in.a
+  CC      drivers/mux/core.o
   CC      drivers/tee/optee/rpc.o
+  CC      drivers/nvmem/qfprom.o
+  AR      drivers/iio/built-in.a
+  CC      drivers/tee/tee_core.o
+  CC      drivers/mux/mmio.o
+  CC      drivers/tee/optee/supp.o
+  CC      drivers/nvmem/rockchip-efuse.o
+  AR      drivers/mux/built-in.a
+  CC      drivers/tee/tee_shm.o
+  CC      drivers/tee/optee/shm_pool.o
+  CC      drivers/nvmem/sunxi_sid.o
   AR      drivers/interconnect/qcom/built-in.a
   CC      drivers/interconnect/core.o
-  AR      drivers/mux/built-in.a
-  CC      drivers/nvmem/rockchip-efuse.o
-  CC      drivers/interconnect/bulk.o
-  CC      drivers/tee/tee_shm.o
-  CC      drivers/nvmem/sunxi_sid.o
-  CC      drivers/tee/optee/supp.o
-  AR      drivers/interconnect/built-in.a
-  CC      drivers/tee/optee/shm_pool.o
-  CC      drivers/tee/tee_shm_pool.o
-  CC      drivers/nvmem/uniphier-efuse.o
   CC      drivers/tee/optee/device.o
+  CC      drivers/nvmem/uniphier-efuse.o
+  CC      drivers/tee/tee_shm_pool.o
   AR      drivers/tee/optee/built-in.a
+  CC      drivers/interconnect/bulk.o
   AR      drivers/nvmem/built-in.a
+  AR      drivers/interconnect/built-in.a
   AR      drivers/tee/built-in.a
 make[2]: Target '__build' not remade because of errors.
 make[1]: *** [/home/runner/work/-k7-kernel-/-k7-kernel-/kernel/Makefile:1853: drivers] Error 2
@@ -197,12 +197,12 @@ make: Target 'qcom/sm7250-oppo-pclm50.dtb' not remade because of errors.
 make: Target 'qcom/sm7250-oppo-pclm50-gpu.dtb' not remade because of errors.
 ========== ARTIFACT PROBE ==========
 ls: cannot access '/home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image': No such file or directory
--rw-r--r-- 1 runner runner 21507 Jan  2 03:10 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
--rw-r--r-- 1 runner runner 21523 Jan  2 03:10 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
+-rw-r--r-- 1 runner runner 21507 Jan  2 03:27 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r-- 1 runner runner 21523 Jan  2 03:27 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
 Local storage:
   Cache size (GB): 0.0 / 2.0 ( 0.00%)
 == [5/8] fbkbd (aarch64 static) ==
--rwxr-xr-x 1 runner runner 598056 Jan  2 03:22 fbkbd
+-rwxr-xr-x 1 runner runner 598056 Jan  2 03:37 fbkbd
 == [6/8] initramfs ==
 (1/7) Upgrading busybox (1.38.0-r9 -> 1.38.0-r13)
 (2/7) Upgrading busybox-binsh (1.38.0-r9 -> 1.38.0-r13)
@@ -216,25 +216,25 @@ SSH: dropbear installed
 DHCP: busybox-extras installed
 --- packed firmware ---
 total 220
--rw-r--r-- 1 runner runner    148 Jan  2 03:22 a620_zap.b00
--rw-r--r-- 1 runner runner   6712 Jan  2 03:22 a620_zap.b01
--rw-r--r-- 1 runner runner   1676 Jan  2 03:22 a620_zap.b02
--rw-r--r-- 1 runner runner   6860 Jan  2 03:22 a620_zap.mdt
--rw-r--r-- 1 runner runner  41548 Jan  2 03:22 a650_gmu.bin
--rw-r--r-- 1 runner runner  31632 Jan  2 03:22 a650_sqe.fw
--rw-r--r-- 1 runner runner 139264 Jan  2 03:22 nt36672c.bin
--rw-r--r-- 1 runner runner 4943811 Jan  2 03:22 initramfs.cpio.gz
+-rw-r--r-- 1 runner runner    148 Jan  2 03:37 a620_zap.b00
+-rw-r--r-- 1 runner runner   6712 Jan  2 03:37 a620_zap.b01
+-rw-r--r-- 1 runner runner   1676 Jan  2 03:37 a620_zap.b02
+-rw-r--r-- 1 runner runner   6860 Jan  2 03:37 a620_zap.mdt
+-rw-r--r-- 1 runner runner  41548 Jan  2 03:37 a650_gmu.bin
+-rw-r--r-- 1 runner runner  31632 Jan  2 03:37 a650_sqe.fw
+-rw-r--r-- 1 runner runner 139264 Jan  2 03:37 nt36672c.bin
+-rw-r--r-- 1 runner runner 4943807 Jan  2 03:37 initramfs.cpio.gz
 == [7/8] boot.img ==
 WARN: boot.img skipped (missing Image/dtb/initramfs)
 == [8/8] collect artifacts ==
 total 5900
-drwxr-xr-x  2 runner runner    4096 Jan  2 03:22 .
-drwxr-xr-x 17 runner runner    4096 Jan  2 03:22 ..
--rw-r--r--  1 runner runner   11105 Jan  2 03:22 build-summary.log
--rw-r--r--  1 runner runner  186386 Jan  2 03:22 build.log
--rw-r--r--  1 runner runner  236999 Jan  2 03:22 config.txt
--rwxr-xr-x  1 runner runner  598056 Jan  2 03:22 fbkbd
--rw-r--r--  1 runner runner 4943811 Jan  2 03:22 initramfs.cpio.gz
--rw-r--r--  1 runner runner   21507 Jan  2 03:22 sm7250-oppo-pclm50-gpu.dtb
--rw-r--r--  1 runner runner   21523 Jan  2 03:22 sm7250-oppo-pclm50.dtb
+drwxr-xr-x  2 runner runner    4096 Jan  2 03:37 .
+drwxr-xr-x 17 runner runner    4096 Jan  2 03:37 ..
+-rw-r--r--  1 runner runner   11163 Jan  2 03:37 build-summary.log
+-rw-r--r--  1 runner runner  186386 Jan  2 03:37 build.log
+-rw-r--r--  1 runner runner  236999 Jan  2 03:37 config.txt
+-rwxr-xr-x  1 runner runner  598056 Jan  2 03:37 fbkbd
+-rw-r--r--  1 runner runner 4943807 Jan  2 03:37 initramfs.cpio.gz
+-rw-r--r--  1 runner runner   21507 Jan  2 03:37 sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r--  1 runner runner   21523 Jan  2 03:37 sm7250-oppo-pclm50.dtb
 RESULT: INCOMPLETE
