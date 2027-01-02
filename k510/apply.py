@@ -2643,9 +2643,11 @@ def k7_r137_gpufix(root):
     edit(root, gpu,
          "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
          "\t\t}\n"
+         "\t}\n"
          "\tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);\n",
          "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
          "\t\t}\n"
+         "\t}\n"
          "\t{\n"
          "\t\tu32 k7g1 = gpu_read(gpu, REG_A6XX_GBIF_HALT);\n"
          "\t\tu32 k7a1 = gpu_read(gpu, REG_A6XX_GBIF_HALT_ACK);\n"
