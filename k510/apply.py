@@ -528,7 +528,7 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t\t.name = "A650",""")
 
 
-    # -------------------------------------------------- A620 GPU bring-up (r125)
+    # -------------------------------------------------- A620 GPU bring-up (r126)
     edit(root, "drivers/gpu/drm/msm/adreno/adreno_gpu.h",
          """static inline int adreno_is_a650(struct adreno_gpu *gpu)
 {
@@ -567,7 +567,7 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
 
 static int k7gpu_ops;
 module_param(k7gpu_ops, int, 0644);
-MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r125 optional ops bitmask (0=r116 path)");
+MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r126 optional ops bitmask (0=r116 path)");
 """)
 
     # a6xx_set_hwcg(): A620 GMU AO clock gating + WFI config (bit1)
@@ -599,7 +599,12 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r125 optional ops bitmask (0=r116 path)");
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
 
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""",
-         """\tdev_err(&gpu->pdev->dev, "K7GPU: r125 hw_init ops=%d\\n", k7gpu_ops);
+         """\tdev_err(&gpu->pdev->dev, "K7GPU: r126 hw_init ops=%d\\n", k7gpu_ops);
+
+\tif ((k7gpu_ops & 16) && adreno_is_a620(adreno_gpu)) {
+\t\tadreno_gpu->base.hw_apriv = false;
+\t\tdev_err(&gpu->pdev->dev, "K7GPU: force hw_apriv=0\\n");
+\t}
 
 \t/* Make sure the GMU keeps the GPU on while we set it up */
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
@@ -626,7 +631,7 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r125 optional ops bitmask (0=r116 path)");
 \t\tgpu_write(gpu, REG_A6XX_PC_DBG_ECO_CNTL, 0x00300000);
 \telse if (adreno_is_a640(adreno_gpu))""")
 
-    # a6xx_cp_init(): optional GMU-only dump on timeout (bit3), always -EINVAL
+    # a6xx_cp_init(): timeout dump helper call
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
          """\ta6xx_flush(gpu, ring);
 \treturn a6xx_idle(gpu, ring) ? 0 : -EINVAL;
@@ -635,21 +640,7 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r125 optional ops bitmask (0=r116 path)");
 \tif (a6xx_idle(gpu, ring))
 \t\treturn 0;
 
-\tif (k7gpu_ops & 8) {
-\t\tstruct a6xx_gmu *gmu = &to_a6xx_gpu(to_adreno_gpu(gpu))->gmu;
-
-\t\tdev_err(&gpu->pdev->dev, "K7GPU: cp_init fail (GMU-only dump)\\n");
-\t\tdev_err(&gpu->pdev->dev,
-\t\t\t"K7GPU: gmu pwr=%08x intr=%08x ao=%08x cgc=%08x/%08x/%08x wfi=%08x\\n",
-\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
-\t\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO),
-\t\t\tgmu_read(gmu, REG_A6XX_GMU_AO_HOST_INTERRUPT_STATUS),
-\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_MODE_CNTL),
-\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_DELAY_CNTL),
-\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_HYST_CNTL),
-\t\t\tgmu_read(gmu, REG_A6XX_GMU_CX_GMU_WFI_CONFIG));
-\t}
-
+\tk7_cp_fail_dump(gpu, ring);
 \treturn -EINVAL;
 }""")
 
@@ -703,6 +694,316 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r125 optional ops bitmask (0=r116 path)");
 \t\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD0_DATA + 12, 0x1);
 \t}
 """)
+
+    # r126: add fields, vendor protect/pwrup helpers, selective hooks
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.h",
+         """\tstruct drm_gem_object *shadow_bo;
+\tuint64_t shadow_iova;
+\tuint32_t *shadow;
+
+\tbool has_whereami;
+};""",
+         """\tstruct drm_gem_object *shadow_bo;
+\tuint64_t shadow_iova;
+\tuint32_t *shadow;
+
+\tbool has_whereami;
+
+\t/* K7 r126: A620 CP_INIT pwrup register list */
+\tstruct drm_gem_object *pwrup_bo;
+\tuint64_t pwrup_iova;
+\tu32 *pwrup;
+};""")
+
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
+         """static int a6xx_cp_init(struct msm_gpu *gpu)
+{
+\tstruct msm_ringbuffer *ring = gpu->rb[0];
+""",
+         """/* K7 r126: A620 vendor-equivalent CP protection + pwrup register list */
+#define K7_CP_PROTECT(n) (0x00000850 + (n))
+
+static u32 k7_a620_prot_val(u32 start, u32 end, u32 noaccess)
+{
+\treturn (start & 0x3ffff) | (((end - start) & 0x1fff) << 18) |
+\t\t((noaccess & 1) << 31);
+}
+
+static void k7_a620_cp_protect(struct msm_gpu *gpu)
+{
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_CNTL, 0x0000000b);
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(0), k7_a620_prot_val(0x00000, 0x004ff, 0));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(1), k7_a620_prot_val(0x00501, 0x00506, 0));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(2), k7_a620_prot_val(0x0050b, 0x007ff, 0));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(3), k7_a620_prot_val(0x0050e, 0x0050e, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(4), k7_a620_prot_val(0x00510, 0x00510, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(5), k7_a620_prot_val(0x00534, 0x00534, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(6), k7_a620_prot_val(0x00800, 0x00882, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(7), k7_a620_prot_val(0x008a0, 0x008a8, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(8), k7_a620_prot_val(0x008ab, 0x008cf, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(9), k7_a620_prot_val(0x008d0, 0x0098c, 0));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(10), k7_a620_prot_val(0x00900, 0x0094d, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(11), k7_a620_prot_val(0x0098d, 0x00bff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(12), k7_a620_prot_val(0x00e00, 0x00e01, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(13), k7_a620_prot_val(0x00e03, 0x00e0f, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(14), k7_a620_prot_val(0x03c00, 0x03cc3, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(15), k7_a620_prot_val(0x03cc4, 0x05cc3, 0));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(16), k7_a620_prot_val(0x08630, 0x087ff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(17), k7_a620_prot_val(0x08e00, 0x08e00, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(18), k7_a620_prot_val(0x08e08, 0x08e08, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(19), k7_a620_prot_val(0x08e50, 0x08e6f, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(20), k7_a620_prot_val(0x08e80, 0x090ff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(21), k7_a620_prot_val(0x09624, 0x097ff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(22), k7_a620_prot_val(0x09e60, 0x09e71, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(23), k7_a620_prot_val(0x09e78, 0x09fff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(24), k7_a620_prot_val(0x0a630, 0x0a7ff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(25), k7_a620_prot_val(0x0ae02, 0x0ae02, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(26), k7_a620_prot_val(0x0ae50, 0x0b17f, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(27), k7_a620_prot_val(0x0b604, 0x0b604, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(28), k7_a620_prot_val(0x0b608, 0x0b60f, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(29), k7_a620_prot_val(0x0be02, 0x0be03, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(30), k7_a620_prot_val(0x0be20, 0x0d5ff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(31), k7_a620_prot_val(0x0f000, 0x0fbff, 1));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(32), k7_a620_prot_val(0x0fc00, 0x11bff, 0));
+\tgpu_write(gpu, REG_A6XX_CP_PROTECT_REG(47), k7_a620_prot_val(0x11c00, 0x11c00, 1));
+}
+
+static const u32 k7_pwrup_ifpc[] = {
+\tREG_A6XX_CP_CHICKEN_DBG, REG_A6XX_CP_DBG_ECO_CNTL, REG_A6XX_CP_PROTECT_CNTL, K7_CP_PROTECT(0),
+\tK7_CP_PROTECT(1), K7_CP_PROTECT(2), K7_CP_PROTECT(3), K7_CP_PROTECT(4),
+\tK7_CP_PROTECT(5), K7_CP_PROTECT(6), K7_CP_PROTECT(7), K7_CP_PROTECT(8),
+\tK7_CP_PROTECT(9), K7_CP_PROTECT(10), K7_CP_PROTECT(11), K7_CP_PROTECT(12),
+\tK7_CP_PROTECT(13), K7_CP_PROTECT(14), K7_CP_PROTECT(15), K7_CP_PROTECT(16),
+\tK7_CP_PROTECT(17), K7_CP_PROTECT(18), K7_CP_PROTECT(19), K7_CP_PROTECT(20),
+\tK7_CP_PROTECT(21), K7_CP_PROTECT(22), K7_CP_PROTECT(23), K7_CP_PROTECT(24),
+\tK7_CP_PROTECT(25), K7_CP_PROTECT(26), K7_CP_PROTECT(27), K7_CP_PROTECT(28),
+\tK7_CP_PROTECT(29), K7_CP_PROTECT(30), K7_CP_PROTECT(31), REG_A6XX_CP_AHB_CNTL,
+};
+
+static const u32 k7_pwrup_main[] = {
+\tREG_A6XX_VSC_ADDR_MODE_CNTL, REG_A6XX_GRAS_ADDR_MODE_CNTL, REG_A6XX_RB_ADDR_MODE_CNTL, REG_A6XX_PC_ADDR_MODE_CNTL,
+\tREG_A6XX_HLSQ_ADDR_MODE_CNTL, REG_A6XX_VFD_ADDR_MODE_CNTL, REG_A6XX_VPC_ADDR_MODE_CNTL, REG_A6XX_UCHE_ADDR_MODE_CNTL,
+\tREG_A6XX_SP_ADDR_MODE_CNTL, REG_A6XX_TPL1_ADDR_MODE_CNTL, REG_A6XX_UCHE_WRITE_RANGE_MAX_LO, REG_A6XX_UCHE_WRITE_RANGE_MAX_HI,
+\tREG_A6XX_UCHE_TRAP_BASE_LO, REG_A6XX_UCHE_TRAP_BASE_HI, REG_A6XX_UCHE_WRITE_THRU_BASE_LO, REG_A6XX_UCHE_WRITE_THRU_BASE_HI,
+\tREG_A6XX_UCHE_GMEM_RANGE_MIN_LO, REG_A6XX_UCHE_GMEM_RANGE_MIN_HI, REG_A6XX_UCHE_GMEM_RANGE_MAX_LO, REG_A6XX_UCHE_GMEM_RANGE_MAX_HI,
+\tREG_A6XX_UCHE_FILTER_CNTL, REG_A6XX_UCHE_CACHE_WAYS, REG_A6XX_UCHE_MODE_CNTL, REG_A6XX_RB_NC_MODE_CNTL,
+\tREG_A6XX_TPL1_NC_MODE_CNTL, REG_A6XX_SP_NC_MODE_CNTL, REG_A6XX_PC_DBG_ECO_CNTL, REG_A6XX_RB_CONTEXT_SWITCH_GMEM_SAVE_RESTORE,
+};
+
+static const u32 k7_pwrup_tail[] = {
+\tREG_A6XX_RBBM_GBIF_CLIENT_QOS_CNTL, K7_CP_PROTECT(47), REG_A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_0, REG_A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_1,
+\tREG_A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_2, REG_A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_3, REG_A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_4,
+};
+
+struct k7_cpu_gpu_lock {
+\tu32 flag_ucode;
+\tu32 flag_kmd;
+\tu32 turn;
+\tu16 list_length;
+\tu16 list_offset;
+};
+
+static void k7_pwrup_add(struct msm_gpu *gpu, u32 **dest,
+\t\t\t const u32 *regs, int count)
+{
+\tint i;
+
+\tfor (i = 0; i < count; i++) {
+\t\t*((*dest)++) = regs[i];
+\t\t*((*dest)++) = gpu_read(gpu, regs[i]);
+\t}
+}
+
+static int k7_a620_pwrup_prepare(struct msm_gpu *gpu,
+\t\t\t\t  struct a6xx_gpu *a6xx_gpu)
+{
+\tstruct k7_cpu_gpu_lock *lock;
+\tu32 *dest;
+\tint n1 = ARRAY_SIZE(k7_pwrup_ifpc);
+\tint n2 = ARRAY_SIZE(k7_pwrup_main);
+\tint n3 = ARRAY_SIZE(k7_pwrup_tail);
+
+\tif (!a6xx_gpu->pwrup_bo) {
+\t\ta6xx_gpu->pwrup = msm_gem_kernel_new_locked(gpu->dev, PAGE_SIZE,
+\t\t\tMSM_BO_UNCACHED | MSM_BO_MAP_PRIV, gpu->aspace,
+\t\t\t&a6xx_gpu->pwrup_bo, &a6xx_gpu->pwrup_iova);
+\t\tif (IS_ERR(a6xx_gpu->pwrup)) {
+\t\t\tint ret = PTR_ERR(a6xx_gpu->pwrup);
+\t\t\ta6xx_gpu->pwrup = NULL;
+\t\t\tdev_err(&gpu->pdev->dev, "K7GPU: pwrup alloc fail %d\\n", ret);
+\t\t\treturn ret;
+\t\t}
+\t}
+\tmemset(a6xx_gpu->pwrup, 0, PAGE_SIZE);
+\tlock = (struct k7_cpu_gpu_lock *)a6xx_gpu->pwrup;
+\tdest = (u32 *)(lock + 1);
+\tk7_pwrup_add(gpu, &dest, k7_pwrup_ifpc, n1);
+\tk7_pwrup_add(gpu, &dest, k7_pwrup_main, n2);
+\tk7_pwrup_add(gpu, &dest, k7_pwrup_tail, n3);
+\tlock->list_length = (n1 + n2 + n3) * 2;
+\tlock->list_offset = n1 * 2;
+\twmb();
+\tdev_err(&gpu->pdev->dev,
+\t\t"K7GPU: pwrup entries=%d len=%u off=%u iova=%llx\\n",
+\t\tn1 + n2 + n3, lock->list_length, lock->list_offset,
+\t\t(unsigned long long)a6xx_gpu->pwrup_iova);
+\treturn 0;
+}
+
+static void k7_cp_fail_dump(struct msm_gpu *gpu, struct msm_ringbuffer *ring)
+{
+\tstruct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(to_adreno_gpu(gpu));
+\tstruct a6xx_gmu *gmu = &a6xx_gpu->gmu;
+\tbool gx_on = a6xx_gmu_gx_is_on(gmu);
+\tu32 rptr = 0xdeadbeef;
+\tu32 shadow0 = a6xx_gpu->shadow ? a6xx_gpu->shadow[0] : 0xdeadbeef;
+
+\tif (gx_on)
+\t\trptr = gpu_read(gpu, REG_A6XX_CP_RB_RPTR);
+
+\tif (k7gpu_ops & 8) {
+\t\tdev_err(&gpu->pdev->dev,
+\t\t\t"K7GPU: fail gx_on=%d rptr_reg=%08x shadow0=%08x wptr=%u sp=%08x gmu pwr=%08x intr=%08x ao=%08x cgc=%08x/%08x/%08x wfi=%08x rpmh=%08x\\n",
+\t\t\tgx_on, rptr, shadow0, ring->memptrs->wptr,
+\t\t\tgmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),
+\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),
+\t\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO),
+\t\t\tgmu_read(gmu, REG_A6XX_GMU_AO_HOST_INTERRUPT_STATUS),
+\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_MODE_CNTL),
+\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_DELAY_CNTL),
+\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_AO_GMU_CGC_HYST_CNTL),
+\t\t\tgmu_read(gmu, REG_A6XX_GMU_CX_GMU_WFI_CONFIG),
+\t\t\tgmu_read(gmu, REG_A6XX_GMU_RPMH_CTRL));
+\t}
+
+\tif (!gx_on)
+\t\treturn;
+
+\tdev_err(&gpu->pdev->dev,
+\t\t"K7GPU: gpu rb_base=%08x rb_cntl=%08x wptr_reg=%08x sqe_cntl=%08x apriv=%08x sqe_base=%08x status=%08x int0=%08x mask=%08x prot_status=%08x\\n",
+\t\tgpu_read(gpu, REG_A6XX_CP_RB_BASE),
+\t\tgpu_read(gpu, REG_A6XX_CP_RB_CNTL),
+\t\tgpu_read(gpu, REG_A6XX_CP_RB_WPTR),
+\t\tgpu_read(gpu, REG_A6XX_CP_SQE_CNTL),
+\t\tgpu_read(gpu, REG_A6XX_CP_APRIV_CNTL),
+\t\tgpu_read(gpu, REG_A6XX_CP_SQE_INSTR_BASE_LO),
+\t\tgpu_read(gpu, REG_A6XX_RBBM_STATUS),
+\t\tgpu_read(gpu, REG_A6XX_RBBM_INT_0_STATUS),
+\t\tgpu_read(gpu, REG_A6XX_RBBM_INT_0_MASK),
+\t\tgpu_read(gpu, REG_A6XX_CP_PROTECT_STATUS));
+}
+
+static int k7_a620_cp_init(struct msm_gpu *gpu)
+{
+\tstruct msm_ringbuffer *ring = gpu->rb[0];
+\tstruct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(to_adreno_gpu(gpu));
+\tint ret;
+
+\tret = k7_a620_pwrup_prepare(gpu, a6xx_gpu);
+\tif (ret)
+\t\treturn ret;
+
+\tOUT_PKT7(ring, CP_ME_INIT, 11);
+\tOUT_RING(ring, 0x0000016b);
+\tOUT_RING(ring, 0x00000003);
+\tOUT_RING(ring, 0x20000000);
+\tOUT_RING(ring, 0x00000000);
+\tOUT_RING(ring, 0x00000002);
+\tOUT_RING(ring, lower_32_bits(a6xx_gpu->pwrup_iova));
+\tOUT_RING(ring, upper_32_bits(a6xx_gpu->pwrup_iova));
+\tOUT_RING(ring, 0x00000000);
+\tOUT_RING(ring, 0x00000000);
+\tOUT_RING(ring, 0x00000000);
+\tOUT_RING(ring, 0x00000000);
+
+\ta6xx_flush(gpu, ring);
+\tif (a6xx_idle(gpu, ring))
+\t\treturn 0;
+\tk7_cp_fail_dump(gpu, ring);
+\treturn -EINVAL;
+}
+static int a6xx_cp_init(struct msm_gpu *gpu)
+{
+\tstruct msm_ringbuffer *ring = gpu->rb[0];
+""")
+
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
+         """\tOUT_PKT7(ring, CP_ME_INIT, 8);
+""",
+         """\tif (adreno_is_a620(to_adreno_gpu(gpu)) && !(k7gpu_ops & 64))
+\t\treturn k7_a620_cp_init(gpu);
+
+\tOUT_PKT7(ring, CP_ME_INIT, 8);
+""")
+
+    # A620 UBWC matches vendor DT: highest-bank-bit=14, ubwc-mode=3, min-access-length=32
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
+         """\tif (adreno_is_a650(adreno_gpu)) {
+\t\t/* TODO: get ddr type from bootloader and use 2 for LPDDR4 */
+\t\tlower_bit = 3;
+\t\tamsbc = 1;
+\t\trgb565_predicator = 1;
+\t\tuavflagprd_inv = 2;
+\t}
+
+\tgpu_write(gpu, REG_A6XX_RB_NC_MODE_CNTL,""",
+         """\tif (adreno_is_a620(adreno_gpu)) {
+\t\tgpu_write(gpu, REG_A6XX_RB_NC_MODE_CNTL, 0x00000012);
+\t\tgpu_write(gpu, REG_A6XX_TPL1_NC_MODE_CNTL, 0x00000002);
+\t\tgpu_write(gpu, REG_A6XX_SP_NC_MODE_CNTL, 0x00000022);
+\t\tgpu_write(gpu, REG_A6XX_UCHE_MODE_CNTL, 0x00200000);
+\t\treturn;
+\t}
+
+\tif (adreno_is_a650(adreno_gpu)) {
+\t\t/* TODO: get ddr type from bootloader and use 2 for LPDDR4 */
+\t\tlower_bit = 3;
+\t\tamsbc = 1;
+\t\trgb565_predicator = 1;
+\t\tuavflagprd_inv = 2;
+\t}
+
+\tgpu_write(gpu, REG_A6XX_RB_NC_MODE_CNTL,""")
+
+    # A620 vendor protection table overwrite / optional disable (bit5)
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
+         """\t/* Enable expanded apriv for targets that support it */
+\tif (gpu->hw_apriv) {""",
+         """\tif (adreno_is_a620(adreno_gpu)) {
+\t\tif (k7gpu_ops & 32) {
+\t\t\tgpu_write(gpu, REG_A6XX_CP_PROTECT_CNTL, 0x00000000);
+\t\t\tdev_err(&gpu->pdev->dev, "K7GPU: CP_PROTECT disabled\\n");
+\t\t} else {
+\t\t\tk7_a620_cp_protect(gpu);
+\t\t}
+\t}
+
+\t/* Enable expanded apriv for targets that support it */
+\tif (gpu->hw_apriv) {""")
+
+    # A620 get_rptr reads real CP_RB_RPTR register by default (bit8 restores shadow)
+    edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c",
+         """\tif (adreno_gpu->base.hw_apriv || a6xx_gpu->has_whereami)
+\t\treturn a6xx_gpu->shadow[ring->id];
+""",
+         """\tif (adreno_is_a620(adreno_gpu) && !(k7gpu_ops & 256))
+\t\treturn ring->memptrs->rptr = gpu_read(gpu, REG_A6XX_CP_RB_RPTR);
+
+\tif (adreno_gpu->base.hw_apriv || a6xx_gpu->has_whereami)
+\t\treturn a6xx_gpu->shadow[ring->id];
+""")
+
+    # K7 r126: keep GPU SMMU TBU vote clock on (vendor gmu smmu_vote clock)
+    edit(root, "drivers/clk/qcom/gpucc-sm7250.c",
+         """\tregmap_update_bits(regmap, 0x1098, mask, value);
+
+\treturn qcom_cc_really_probe(pdev, &gpu_cc_sm7250_desc, regmap);""",
+         """\tregmap_update_bits(regmap, 0x1098, mask, value);
+
+\t/* K7 r126: keep GPU SMMU TBU vote clock enabled */
+\tregmap_update_bits(regmap, 0x5000, 0x1, 0x1);
+
+\treturn qcom_cc_really_probe(pdev, &gpu_cc_sm7250_desc, regmap);""")
 
     # ------------------------------------------------------------------ display
     # SM7250 MDSS/DPU 6.1 + DSI 6G v2 host + 7nm PHY + dispcc + panel backport
