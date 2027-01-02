@@ -1889,7 +1889,6 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     k7_r127_diag(root)
     k7_r128_gpufix(root)
     k7_r130_gpufix(root)
-    k7_r129_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
