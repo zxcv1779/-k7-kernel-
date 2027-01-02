@@ -1926,7 +1926,7 @@ def k7_r127_diag(root):
             "\t\tdev_err(gmu->dev, \"K7GPU: r127 cmdaddr gfx=%x cx=%x mx=%x xo=%x lvl=%u\\n\",\n"
             "\t\t\tcmd_db_read_addr(\"gfx.lvl\"), cmd_db_read_addr(\"cx.lvl\"),\n"
             "\t\t\tcmd_db_read_addr(\"mx.lvl\"), cmd_db_read_addr(\"xo.lvl\"),\n"
-            "\t\t\ta6xx_gmu_get_arc_level(&gpu->pdev->dev, gmu->gpu_freqs[k7n > 1 ? k7n - 1 : 0]));\n"
+            "\t\t\ta6xx_gmu_get_arc_level(&adreno_gpu->base.pdev->dev, gmu->gpu_freqs[k7n > 1 ? k7n - 1 : 0]));\n"
             "\t}\n"
         ),
         (
