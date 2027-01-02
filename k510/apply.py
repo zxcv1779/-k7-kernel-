@@ -1888,6 +1888,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
 
     k7_r127_diag(root)
     k7_r128_gpufix(root)
+    k7_r129_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2122,6 +2123,91 @@ static void k7_pdc_dump(struct device *dev, const char *tag)
 \t\tdev_err(&gpu->pdev->dev,
 \t\t\t"K7GPU: fail gx_on=%d"""
     edit(root, "drivers/gpu/drm/msm/adreno/a6xx_gpu.c", old_fail, new_fail)
+
+def k7_r129_gpufix(root):
+    """K7 r129: vendor A620 order - OOB GPU_SET before HFI START, GX clocks on."""
+    hfi = "drivers/gpu/drm/msm/adreno/a6xx_hfi.c"
+    edit(root, hfi, "#include <linux/completion.h>\n",
+         "#include <linux/completion.h>\n#include <linux/io.h>\n#include <linux/delay.h>\n")
+    old = r'''	ret = a6xx_hfi_send_core_fw_start(gmu);
+	if (ret)
+		return ret;
+
+	/*
+	 * Downstream driver sends this in its "a6xx_hw_init" equivalent,
+	 * but seems to be no harm in sending it here
+	 */
+	ret = a6xx_hfi_send_start(gmu);
+	if (ret)
+		return ret;
+
+	return 0;
+}'''
+    new = r'''	ret = a6xx_hfi_send_core_fw_start(gmu);
+	if (ret)
+		return ret;
+
+	/*
+	 * K7 r129: vendor A620 order - vote GX boundary clocks on, then raise
+	 * OOB GPU_SET BEFORE sending HFI START (instead of in hw_init later).
+	 */
+	{
+		void __iomem *cc = ioremap(0x3d90000, 0x9000);
+		u32 gxclk = 0, gxvs = 0, gxgdscr = 0, gxcfg = 0, gxclamp = 0;
+
+		if (cc) {
+			gxclk = readl(cc + 0x1064);
+			gxvs = readl(cc + 0x1058);
+			gxgdscr = readl(cc + 0x100c);
+			gxcfg = readl(cc + 0x1010);
+			gxclamp = readl(cc + 0x1508);
+			dev_err(gmu->dev,
+				"K7GPU: r129 hfi pre gxclk=%08x gxvs=%08x gxgdscr=%08x gxcfg=%08x gxclamp=%08x\n",
+				gxclk, gxvs, gxgdscr, gxcfg, gxclamp);
+			writel(1, cc + 0x1064);
+			writel(1, cc + 0x1058);
+			udelay(20);
+			gxclk = readl(cc + 0x1064);
+			gxvs = readl(cc + 0x1058);
+			gxgdscr = readl(cc + 0x100c);
+			gxcfg = readl(cc + 0x1010);
+			iounmap(cc);
+		}
+		dev_err(gmu->dev,
+			"K7GPU: r129 gxclk_en=%08x gxvs_en=%08x gxgdscr=%08x gxcfg=%08x\n",
+			gxclk, gxvs, gxgdscr, gxcfg);
+		ret = a6xx_gmu_set_oob(gmu, GMU_OOB_GPU_SET);
+		dev_err(gmu->dev,
+			"K7GPU: r129 pre-hfi oob ret=%d gx=%08x intr=%08x\n",
+			ret, gmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),
+			gmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));
+		if (ret)
+			return ret;
+	}
+
+	/*
+	 * Downstream driver sends this in its "a6xx_hw_init" equivalent,
+	 * but seems to be no harm in sending it here
+	 */
+	ret = a6xx_hfi_send_start(gmu);
+	if (ret)
+		return ret;
+
+	dev_err(gmu->dev, "K7GPU: r129 post-hfi start gx=%08x\n",
+		gmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS));
+
+	return 0;
+}'''
+    edit(root, hfi, old, new)
+
+    gpu = "drivers/gpu/drm/msm/adreno/a6xx_gpu.c"
+    old2 = r'''		k7_cc_dump(&gpu->pdev->dev, "pre");
+		k7oob = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
+		dev_err(&gpu->pdev->dev, "K7GPU: r128 oob_gpu ret=%d gx=%08x rpmh=%08x intr=%08x\n",'''
+    new2 = r'''		k7_cc_dump(&gpu->pdev->dev, "pre");
+		k7oob = 0; /* r129: OOB GPU_SET already raised before HFI START */
+		dev_err(&gpu->pdev->dev, "K7GPU: r129 hw_init skip oob_gpu ret=%d gx=%08x rpmh=%08x intr=%08x\n",'''
+    edit(root, gpu, old2, new2)
 
 if __name__ == "__main__":
     main()
