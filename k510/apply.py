@@ -2640,14 +2640,10 @@ def k7_r137_gpufix(root):
          "\t\t\tgpu_read(gpu, REG_A6XX_GBIF_HALT), gpu_read(gpu, 0x16));\n")
 
     # 4) Latest mainline hw_init: clear both GBIF_HALT and RBBM_GBIF_HALT after OOB.
+    # Anchor on the single RBBM_SECVID_TSB_CNTL write in a6xx_hw_init instead of the
+    # r134 block/braces (r126 GBIF block and r128 block sit between OOB and this line).
     edit(root, gpu,
-         "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
-         "\t\t}\n"
-         "\t}\n"
          "\tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);\n",
-         "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
-         "\t\t}\n"
-         "\t}\n"
          "\t{\n"
          "\t\tu32 k7g1 = gpu_read(gpu, REG_A6XX_GBIF_HALT);\n"
          "\t\tu32 k7a1 = gpu_read(gpu, REG_A6XX_GBIF_HALT_ACK);\n"
