@@ -1895,6 +1895,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     k7_r134_gpufix(root)
     k7_r135_gpufix(root)
     k7_r136_gpufix(root)
+    k7_r137_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2604,6 +2605,75 @@ def k7_r136_gpufix(root):
          "\tk7_cc_dump(&gpu->pdev->dev, \"fail\");\n"
          "\tk7_pdc_dump(&gpu->pdev->dev, \"fail\");\n"
          "\tk7_r136_dump(&gpu->pdev->dev, gmu);\n")
+
+
+def k7_r137_gpufix(root):
+    """K7 r137: clean vendor-order GX bring-up: CM3_CFG=0x4052, remove r130/r131
+    register pokes, clear GBIF+RBBM GBIF halt after OOB, v2 chipid 0x06020100."""
+    gmu = "drivers/gpu/drm/msm/adreno/a6xx_gmu.c"
+    gpu = "drivers/gpu/drm/msm/adreno/a6xx_gpu.c"
+
+    # 0) v2 silicon (lito-v2.dtsi qcom,chipid=0x06020001) -> vendor GMU SFR 0x06020100.
+    edit(root, gmu,
+         "\tif (adreno_is_a620(adreno_gpu))\n"
+         "\t\tchipid = 0x06020000;\n",
+         "\tif (adreno_is_a620(adreno_gpu))\n"
+         "\t\tchipid = 0x06020100;\n")
+
+    # 1) Vendor + latest mainline write CM3_CFG=0x4052 before starting CM3
+    #    (avoid booting straight into NMI handler after snapshots).
+    edit(root, gmu,
+         "\tgmu_write(gmu, REG_A6XX_GMU_AHB_FENCE_RANGE_0,\n"
+         "\t\t(1 << 31) | (0xa << 18) | (0xa0));\n\n"
+         "\tchipid = adreno_gpu->rev.core << 24;\n",
+         "\tgmu_write(gmu, REG_A6XX_GMU_AHB_FENCE_RANGE_0,\n"
+         "\t\t(1 << 31) | (0xa << 18) | (0xa0));\n\n"
+         "\tgmu_write(gmu, REG_A6XX_GMU_CM3_CFG, 0x4052);\n"
+         "\tdev_err(gmu->dev, \"K7GPU: r137 cm3cfg_set=%08x\\n\",\n"
+         "\t\tgmu_read(gmu, REG_A6XX_GMU_CM3_CFG));\n\n"
+         "\tchipid = adreno_gpu->rev.core << 24;\n")
+
+    # 2) Keep GX clocks untouched: r130 raw clock pokes disabled.
+    edit(root, gpu,
+         "\twritel(1, cc + 0x1064);\n"
+         "\tif (vsense)\n"
+         "\t\twritel(1, cc + 0x1058);\n"
+         "\tudelay(50);\n",
+         "\t/* K7 r137: GX clocks left to GMU firmware, no raw pokes */\n"
+         "\t(void)vsense;\n"
+         "\tudelay(50);\n")
+
+    # 3) Disable r131 destructive reset/clock pokes + OOB redo; only log state.
+    edit(root, gpu,
+         "\t\tk7_r131_gxfix(gpu, a6xx_gpu);\n",
+         "\t\t/* K7 r137: r131 reset/clock pokes disabled */\n"
+         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r137 pre_gbif gx=%08x gbif=%08x rb=%08x\\n\",\n"
+         "\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),\n"
+         "\t\t\tgpu_read(gpu, REG_A6XX_GBIF_HALT), gpu_read(gpu, 0x16));\n")
+
+    # 4) Latest mainline hw_init: clear both GBIF_HALT and RBBM_GBIF_HALT after OOB.
+    edit(root, gpu,
+         "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
+         "\t\t}\n"
+         "\tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);\n",
+         "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
+         "\t\t}\n"
+         "\t{\n"
+         "\t\tu32 k7g1 = gpu_read(gpu, REG_A6XX_GBIF_HALT);\n"
+         "\t\tu32 k7a1 = gpu_read(gpu, REG_A6XX_GBIF_HALT_ACK);\n"
+         "\t\tu32 k7r1 = gpu_read(gpu, 0x16);\n"
+         "\t\tu32 k7ra = gpu_read(gpu, 0x17);\n"
+         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r137 pre_clear gbif=%08x ack=%08x rb=%08x rback=%08x\\n\",\n"
+         "\t\t\tk7g1, k7a1, k7r1, k7ra);\n"
+         "\t\tgpu_write(gpu, REG_A6XX_GBIF_HALT, 0);\n"
+         "\t\tgpu_read(gpu, REG_A6XX_GBIF_HALT);\n"
+         "\t\tgpu_write(gpu, 0x16, 0);\n"
+         "\t\tgpu_read(gpu, 0x16);\n"
+         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r137 post_clear gbif=%08x rb=%08x gx=%08x\\n\",\n"
+         "\t\t\tgpu_read(gpu, REG_A6XX_GBIF_HALT), gpu_read(gpu, 0x16),\n"
+         "\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS));\n"
+         "\t}\n"
+         "\tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);\n")
 
 if __name__ == "__main__":
     main()
