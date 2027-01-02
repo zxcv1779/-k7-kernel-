@@ -2608,8 +2608,9 @@ def k7_r136_gpufix(root):
 
 
 def k7_r137_gpufix(root):
-    """K7 r137: clean vendor-order GX bring-up: CM3_CFG=0x4052, remove r130/r131
-    register pokes, clear GBIF+RBBM GBIF halt after OOB, v2 chipid 0x06020100."""
+    """K7 r137: clean vendor-order GX bring-up: remove r130/r131 register pokes,
+    clear GBIF+RBBM GBIF halt after OOB, v2 chipid 0x06020100. (r133 already
+    programs CM3_CFG=0x4052 before CM3 start, matching mainline.)"""
     gmu = "drivers/gpu/drm/msm/adreno/a6xx_gmu.c"
     gpu = "drivers/gpu/drm/msm/adreno/a6xx_gpu.c"
 
@@ -2619,19 +2620,6 @@ def k7_r137_gpufix(root):
          "\t\tchipid = 0x06020000;\n",
          "\tif (adreno_is_a620(adreno_gpu))\n"
          "\t\tchipid = 0x06020100;\n")
-
-    # 1) Vendor + latest mainline write CM3_CFG=0x4052 before starting CM3
-    #    (avoid booting straight into NMI handler after snapshots).
-    edit(root, gmu,
-         "\tgmu_write(gmu, REG_A6XX_GMU_AHB_FENCE_RANGE_0,\n"
-         "\t\t(1 << 31) | (0xa << 18) | (0xa0));\n\n"
-         "\tchipid = adreno_gpu->rev.core << 24;\n",
-         "\tgmu_write(gmu, REG_A6XX_GMU_AHB_FENCE_RANGE_0,\n"
-         "\t\t(1 << 31) | (0xa << 18) | (0xa0));\n\n"
-         "\tgmu_write(gmu, REG_A6XX_GMU_CM3_CFG, 0x4052);\n"
-         "\tdev_err(gmu->dev, \"K7GPU: r137 cm3cfg_set=%08x\\n\",\n"
-         "\t\tgmu_read(gmu, REG_A6XX_GMU_CM3_CFG));\n\n"
-         "\tchipid = adreno_gpu->rev.core << 24;\n")
 
     # 2) Keep GX clocks untouched: r130 raw clock pokes disabled.
     edit(root, gpu,

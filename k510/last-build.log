@@ -101,5 +101,5 @@ K7DBG r67 patch ok 'static int drm_fbdev_fb_open(struct fb_info *info,'
 K7DBG r67_inject done fb_helper len 67969
 K7R127 patched drivers/gpu/drm/msm/adreno/a6xx_gmu.c 44387
 K7R127 patched drivers/gpu/drm/msm/adreno/a6xx_gpu.c 53639
-anchor not found in drivers/gpu/drm/msm/adreno/a6xx_gmu.c: '\tgmu_write(gmu, REG_A6XX_GMU_AHB_FENCE_RANGE_0,\n\t\t(1 << 31) | (0xa << '
+anchor not found in drivers/gpu/drm/msm/adreno/a6xx_gpu.c: '\t\t\tdev_err(&gpu->pdev->dev, "K7GPU: r134 post_start ret=%d gx=%08x\\n",'
 FATAL: apply.py failed
