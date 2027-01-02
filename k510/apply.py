@@ -1886,7 +1886,145 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     open(_r67p, "w", encoding="utf-8").write(_r67s)
     print("K7DBG r67_inject done fb_helper len", len(_r67s))
 
+    k7_r127_diag(root)
+
     print("OK: SM7250 5.10 patches applied to", root)
+
+
+def k7_r127_diag(root):
+    """K7 r127: instrument GPU/GMU power-up path and GPUCC registers."""
+    import os as _os
+
+    def _k7p(rel, pairs):
+        p = _os.path.join(root, rel)
+        s = open(p, encoding="utf-8", errors="surrogateescape").read()
+        for old, new in pairs:
+            if new in s:
+                print("K7R127 already", rel, repr(new[:60]))
+                continue
+            n = s.count(old)
+            if n != 1:
+                raise SystemExit("K7R127 patch count %d for %r in %s" % (n, old[:90], rel))
+            s = s.replace(old, new, 1)
+        open(p, "w", encoding="utf-8", errors="surrogateescape").write(s)
+        print("K7R127 patched", rel, len(s))
+
+    _k7p("drivers/gpu/drm/msm/adreno/a6xx_gmu.c", [
+        (
+            "\t/* Get the power levels for the GMU and GPU */\n"
+            "\ta6xx_gmu_pwrlevels_probe(gmu);\n",
+            "\t/* Get the power levels for the GMU and GPU */\n"
+            "\t{\n"
+            "\t\tint k7pr = a6xx_gmu_pwrlevels_probe(gmu);\n"
+            "\t\tint k7n = gmu->nr_gpu_freqs;\n"
+            "\t\tint k7m = gmu->nr_gmu_freqs;\n"
+            "\t\tdev_err(gmu->dev, \"K7GPU: r127 pwrprobe ret=%d nrgpu=%d nrgmu=%d cur=%d gpu0=%lu gpuN=%lu vote0=%08x voteN=%08x cx0=%08x cxN=%08x\\n\",\n"
+            "\t\t\tk7pr, k7n, k7m, gmu->current_perf_index,\n"
+            "\t\t\tgmu->gpu_freqs[0], gmu->gpu_freqs[k7n > 1 ? k7n - 1 : 0],\n"
+            "\t\t\tgmu->gx_arc_votes[0], gmu->gx_arc_votes[k7n > 1 ? k7n - 1 : 0],\n"
+            "\t\t\tgmu->cx_arc_votes[0], gmu->cx_arc_votes[k7m > 1 ? k7m - 1 : 0]);\n"
+            "\t\tdev_err(gmu->dev, \"K7GPU: r127 cmdaddr gfx=%x cx=%x mx=%x xo=%x lvl=%u\\n\",\n"
+            "\t\t\tcmd_db_read_addr(\"gfx.lvl\"), cmd_db_read_addr(\"cx.lvl\"),\n"
+            "\t\t\tcmd_db_read_addr(\"mx.lvl\"), cmd_db_read_addr(\"xo.lvl\"),\n"
+            "\t\t\ta6xx_gmu_get_arc_level(&gpu->pdev->dev, gmu->gpu_freqs[k7n > 1 ? k7n - 1 : 0]));\n"
+            "\t}\n"
+        ),
+        (
+            "\tgpu_opp = dev_pm_opp_find_freq_exact(&gpu->pdev->dev, gpu_freq, true);\n"
+            "\tif (IS_ERR_OR_NULL(gpu_opp))\n"
+            "\t\treturn;\n\n"
+            "\tgmu->freq = 0; /* so a6xx_gmu_set_freq() doesn't exit early */\n",
+            "\tgpu_opp = dev_pm_opp_find_freq_exact(&gpu->pdev->dev, gpu_freq, true);\n"
+            "\tdev_err(gmu->dev, \"K7GPU: r127 initial_freq lookup freq=%lu idx=%d opp=%d\\n\",\n"
+            "\t\tgpu_freq, gmu->current_perf_index, IS_ERR_OR_NULL(gpu_opp) ? -1 : 0);\n"
+            "\tif (IS_ERR_OR_NULL(gpu_opp))\n"
+            "\t\treturn;\n\n"
+            "\tgmu->freq = 0; /* so a6xx_gmu_set_freq() doesn't exit early */\n"
+        ),
+        (
+            "\tif (pm_runtime_get_if_in_use(gmu->dev) == 0)\n"
+            "\t\treturn;\n\n"
+            "\tif (!gmu->legacy) {\n"
+            "\t\ta6xx_hfi_set_freq(gmu, perf_index);\n"
+            "\t\tdev_pm_opp_set_bw(&gpu->pdev->dev, opp);\n"
+            "\t\tpm_runtime_put(gmu->dev);\n"
+            "\t\treturn;\n"
+            "\t}\n",
+            "\t{\n"
+            "\t\tint k7in = pm_runtime_get_if_in_use(gmu->dev);\n"
+            "\t\tdev_err(gmu->dev, \"K7GPU: r127 setfreq gpu=%lu old=%lu idx=%d inuse=%d gx=%08x rpmh=%08x\\n\",\n"
+            "\t\t\tgpu_freq, gmu->freq, perf_index, k7in,\n"
+            "\t\t\tgmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),\n"
+            "\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE));\n"
+            "\t\tif (k7in == 0)\n"
+            "\t\t\treturn;\n"
+            "\t}\n\n"
+            "\tif (!gmu->legacy) {\n"
+            "\t\tint k7ret = a6xx_hfi_set_freq(gmu, perf_index);\n"
+            "\t\tdev_err(gmu->dev, \"K7GPU: r127 vote idx=%d ret=%d gx=%08x rpmh=%08x intr=%08x\\n\",\n"
+            "\t\t\tperf_index, k7ret,\n"
+            "\t\t\tgmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),\n"
+            "\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),\n"
+            "\t\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));\n"
+            "\t\tdev_pm_opp_set_bw(&gpu->pdev->dev, opp);\n"
+            "\t\tpm_runtime_put(gmu->dev);\n"
+            "\t\treturn;\n"
+            "\t}\n"
+        ),
+        (
+            "\t/* Set the GPU to the current freq */\n"
+            "\ta6xx_gmu_set_initial_freq(gpu, gmu);\n\n"
+            "out:\n",
+            "\t/* Set the GPU to the current freq */\n"
+            "\ta6xx_gmu_set_initial_freq(gpu, gmu);\n"
+            "\tdev_err(gmu->dev, \"K7GPU: r127 resume done freq=%lu idx=%d gx=%08x rpmh=%08x intr=%08x\\n\",\n"
+            "\t\tgmu->freq, gmu->current_perf_index,\n"
+            "\t\tgmu_read(gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),\n"
+            "\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),\n"
+            "\t\tgmu_read(gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));\n\n"
+            "out:\n"
+        ),
+    ])
+
+    _k7p("drivers/gpu/drm/msm/adreno/a6xx_gpu.c", [
+        (
+            "#include <linux/devfreq.h>\n",
+            "#include <linux/devfreq.h>\n#include <linux/io.h>\n"
+        ),
+        (
+            "\t/* Make sure the GMU keeps the GPU on while we set it up */\n"
+            "\ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);\n\n"
+            "\tif ((k7gpu_ops & 1) && a6xx_has_gbif(adreno_gpu)) {\n",
+            "\t/* Make sure the GMU keeps the GPU on while we set it up */\n"
+            "\t{\n"
+            "\t\tint k7oob = a6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);\n"
+            "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r127 oob_gpu ret=%d gx=%08x rpmh=%08x intr=%08x\\n\",\n"
+            "\t\t\tk7oob,\n"
+            "\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS),\n"
+            "\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE),\n"
+            "\t\t\tgmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_GMU2HOST_INTR_INFO));\n"
+            "\t}\n\n"
+            "\tif ((k7gpu_ops & 1) && a6xx_has_gbif(adreno_gpu)) {\n"
+        ),
+        (
+            "\tif (k7gpu_ops & 8) {\n"
+            "\t\tdev_err(&gpu->pdev->dev,\n"
+            "\t\t\t\"K7GPU: fail gx_on=%d",
+            "\t{\n"
+            "\t\tvoid __iomem *k7cc = ioremap(0x3d91000, 0x2000);\n"
+            "\t\tif (k7cc) {\n"
+            "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r127 cc gxgdscr=%08x cxgdscr=%08x gxclamp=%08x gxswrst=%08x cxbus=%08x cxswrst=%08x\\n\",\n"
+            "\t\t\t\treadl(k7cc + 0x100c), readl(k7cc + 0x106c),\n"
+            "\t\t\t\treadl(k7cc + 0x1508), readl(k7cc + 0x1008),\n"
+            "\t\t\t\treadl(k7cc + 0x1540), readl(k7cc + 0x1068));\n"
+            "\t\t\tiounmap(k7cc);\n"
+            "\t\t}\n"
+            "\t}\n\n"
+            "\tif (k7gpu_ops & 8) {\n"
+            "\t\tdev_err(&gpu->pdev->dev,\n"
+            "\t\t\t\"K7GPU: fail gx_on=%d"
+        ),
+    ])
 
 
 if __name__ == "__main__":
