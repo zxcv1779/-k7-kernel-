@@ -31,7 +31,13 @@ p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "apply.py")
 s = open(p, encoding="utf-8", errors="surrogateescape").read()
 call_anchor = "    k7_r133_gpufix(root)\n"
 assert s.count(call_anchor) == 1, "r133 call anchor missing: %d" % s.count(call_anchor)
-if "def k7_r134_gpufix(root):" not in s:
+marker = "def k7_r134_gpufix(root):"
+if marker in s:
+    i = s.index(marker)
+    j = s.index("\nif __name__", i)
+    s = s[:i] + NEW_FUNC + "\n" + s[j:]
+    print("a620_gpu_inject r134 function replaced")
+else:
     end_anchor = 'if __name__ == "__main__":\n'
     assert s.count(end_anchor) == 1, "end anchor missing"
     s = s.replace(end_anchor, NEW_FUNC + "\n" + end_anchor, 1)
