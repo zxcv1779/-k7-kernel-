@@ -1891,6 +1891,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     k7_r130_gpufix(root)
     k7_r131_gpufix(root)
     k7_r132_gpufix(root)
+    k7_r133_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2436,6 +2437,41 @@ def k7_r132_gpufix(root):
 	msg.bw = (adreno_is_a620(adreno_gpu) && index > 0) ? 1 : 0;
 '''
     edit(root, hfi, old, new)
+
+def k7_r133_gpufix(root):
+    # K7 r133: mainline 7.3/vendor missing A620 GMU writes + force hwcg run.
+    gmu = "drivers/gpu/drm/msm/adreno/a6xx_gmu.c"
+    gpu = "drivers/gpu/drm/msm/adreno/a6xx_gpu.c"
+
+    edit(root, gmu,
+         "\tif (adreno_is_a650(adreno_gpu))\n\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF, 1);\n",
+         "\tif (adreno_is_a650(adreno_gpu)) {\n"
+         "\t\tgmu_write(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF, 1);\n"
+         "\t\tif (adreno_is_a620(adreno_gpu)) {\n"
+         "\t\t\tgmu_write(gmu, 0x50f1, 1);\n"
+         "\t\t\tdev_err(gmu->dev, \"K7GPU: r133 fal=%08x falnext=%08x\\n\",\n"
+         "\t\t\t\tgmu_read(gmu, REG_A6XX_GPU_GMU_CX_GMU_CX_FAL_INTF), gmu_read(gmu, 0x50f1));\n"
+         "\t\t}\n\t}\n")
+
+    edit(root, gmu,
+         "\tchipid = adreno_gpu->rev.core << 24;\n",
+         "\tgmu_write(gmu, REG_A6XX_GMU_CM3_CFG, 0x4052);\n"
+         "\tchipid = adreno_gpu->rev.core << 24;\n")
+
+    edit(root, gmu,
+         "\tgmu_write(gmu, REG_A6XX_GMU_HFI_SFR_ADDR, chipid);\n",
+         "\tgmu_write(gmu, REG_A6XX_GMU_HFI_SFR_ADDR, chipid);\n"
+         "\tif (adreno_is_a620(adreno_gpu))\n"
+         "\t\tdev_err(gmu->dev, \"K7GPU: r133 chipid=%08x sfr=%08x\\n\",\n"
+         "\t\t\tchipid, gmu_read(gmu, REG_A6XX_GMU_HFI_SFR_ADDR));\n")
+
+    edit(root, gpu,
+         "\tif ((!state && !val) || (state && (val == clock_cntl_on)))\n\t\treturn;\n",
+         "\tdev_err(&gpu->pdev->dev, \"K7GPU: r133 hwcg state=%d val=%08x want=%08x ops=%d\\n\",\n"
+         "\t\tstate, val, clock_cntl_on, k7gpu_ops);\n"
+         "\tif (!(adreno_is_a620(adreno_gpu) && (k7gpu_ops & 128)) &&\n"
+         "\t    ((!state && !val) || (state && (val == clock_cntl_on))))\n"
+         "\t\treturn;\n")
 
 if __name__ == "__main__":
     main()
