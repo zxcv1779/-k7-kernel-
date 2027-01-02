@@ -528,7 +528,7 @@ static const struct rpmhpd_desc sm7250_desc = {
 \t\t.name = "A650",""")
 
 
-    # -------------------------------------------------- A620 GPU bring-up (r123)
+    # -------------------------------------------------- A620 GPU bring-up (r124)
     edit(root, "drivers/gpu/drm/msm/adreno/adreno_gpu.h",
          """static inline int adreno_is_a650(struct adreno_gpu *gpu)
 {
@@ -567,7 +567,7 @@ static inline int adreno_is_a620(struct adreno_gpu *gpu)
 
 static int k7gpu_ops;
 module_param(k7gpu_ops, int, 0644);
-MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r123 optional ops bitmask (0=r116 path)");
+MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r124 optional ops bitmask (0=r116 path)");
 """)
 
     # a6xx_set_hwcg(): A620 GMU AO clock gating + WFI config (bit1)
@@ -599,7 +599,7 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r123 optional ops bitmask (0=r116 path)");
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
 
 \tgpu_write(gpu, REG_A6XX_RBBM_SECVID_TSB_CNTL, 0);""",
-         """\tdev_err(&gpu->pdev->dev, "K7GPU: r123 hw_init ops=%d\\n", k7gpu_ops);
+         """\tdev_err(&gpu->pdev->dev, "K7GPU: r124 hw_init ops=%d\\n", k7gpu_ops);
 
 \t/* Make sure the GMU keeps the GPU on while we set it up */
 \ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);
@@ -701,39 +701,6 @@ MODULE_PARM_DESC(k7gpu_ops, "K7 GPU r123 optional ops bitmask (0=r116 path)");
 \t\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD0_MSGID + 12, 0x10108);
 \t\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD0_ADDR + 12, vrm_resource_addr + 0x4);
 \t\tpdc_write(pdcptr, REG_A6XX_PDC_GPU_TCS3_CMD0_DATA + 12, 0x1);
-\t}
-""")
-
-    # sm7250.dtsi: gpu_smmu also needs GPU_CC_HLOS1_VOTE_GPU_SMMU_CLK (like vendor)
-    edit(root, "arch/arm64/boot/dts/qcom/sm7250.dtsi",
-         """\t\t\tclocks = <&gpucc GPU_CC_AHB_CLK>,
-\t\t\t\t <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
-\t\t\t\t <&gcc GCC_GPU_SNOC_DVM_GFX_CLK>;
-\t\t\tclock-names = "ahb", "bus", "iface";
-\t\t\tpower-domains = <&gpucc GPU_CX_GDSC>;
-""",
-         """\t\t\tclocks = <&gpucc GPU_CC_AHB_CLK>,
-\t\t\t\t <&gcc GCC_GPU_MEMNOC_GFX_CLK>,
-\t\t\t\t <&gcc GCC_GPU_SNOC_DVM_GFX_CLK>,
-\t\t\t\t <&gpucc GPU_CC_HLOS1_VOTE_GPU_SMMU_CLK>;
-\t\t\tclock-names = "ahb", "bus", "iface", "smmu_vote";
-\t\t\tpower-domains = <&gpucc GPU_CX_GDSC>;
-""")
-
-    # arm-smmu.c: keep qcom,sm7250-smmu-500 runtime-active (no autosuspend)
-    edit(root, "drivers/iommu/arm/arm-smmu/arm-smmu.c",
-         """\tif (dev->pm_domain) {
-\t\tpm_runtime_set_active(dev);
-\t\tpm_runtime_enable(dev);
-\t}
-""",
-         """\tif (dev->pm_domain) {
-\t\tpm_runtime_set_active(dev);
-\t\tif (of_device_is_compatible(dev->of_node, "qcom,sm7250-smmu-500")) {
-\t\t\tdev_info(dev, "K7GPU: keeping gpu_smmu runtime-active\\n");
-\t\t} else {
-\t\t\tpm_runtime_enable(dev);
-\t\t}
 \t}
 """)
 
