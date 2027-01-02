@@ -2500,19 +2500,18 @@ def k7_r134_gpufix(root):
          "int a6xx_hfi_send_start(struct a6xx_gmu *gmu);\n")
 
     edit(root, gpu,
-         "\t/* Make sure the GMU keeps the GPU on while we set it up */\n"
-         "\ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);\n",
-         "\t/* Make sure the GMU keeps the GPU on while we set it up */\n"
-         "\ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);\n"
-         "\t{\n"
-         "\t\tint k7r134_ret;\n"
-         "\t\tu32 k7r134_gx;\n"
-         "\t\tk7r134_gx = gmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS);\n"
-         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_oob gx=%08x\\n\", k7r134_gx);\n"
-         "\t\tk7r134_ret = a6xx_hfi_send_start(&a6xx_gpu->gmu);\n"
-         "\t\tk7r134_gx = gmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS);\n"
-         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
-         "\t}\n")
+         "\t\tk7_r131_gxfix(gpu, a6xx_gpu);\n",
+         "\t\tk7_r131_gxfix(gpu, a6xx_gpu);\n"
+         "\t\t{\n"
+         "\t\t\tint k7r134_ret;\n"
+         "\t\t\tu32 k7r134_gx;\n"
+         "\t\t\tk7r134_gx = gmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS);\n"
+         "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_oob gx=%08x\\n\", k7r134_gx);\n"
+         "\t\t\tk7r134_ret = a6xx_hfi_send_start(&a6xx_gpu->gmu);\n"
+         "\t\t\tk7r134_gx = gmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS);\n"
+         "\t\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
+         "\t\t}\n")
+
 
 if __name__ == "__main__":
     main()

@@ -101,5 +101,147 @@ K7DBG r67 patch ok 'static int drm_fbdev_fb_open(struct fb_info *info,'
 K7DBG r67_inject done fb_helper len 67969
 K7R127 patched drivers/gpu/drm/msm/adreno/a6xx_gmu.c 44387
 K7R127 patched drivers/gpu/drm/msm/adreno/a6xx_gpu.c 53639
-anchor not found in drivers/gpu/drm/msm/adreno/a6xx_gpu.c: '\t/* Make sure the GMU keeps the GPU on while we set it up */\n\ta6xx_gmu'
-FATAL: apply.py failed
+OK: SM7250 5.10 patches applied to kernel
+== [3/8] configure ==
+========== KEY CONFIG ==========
+CONFIG_LOCALVERSION=""
+CONFIG_ARM64=y
+CONFIG_SCSI_UFS_QCOM=y
+CONFIG_INPUT_EVDEV=y
+CONFIG_INPUT_TOUCHSCREEN=y
+CONFIG_SERIAL_QCOM_GENI=y
+CONFIG_SERIAL_QCOM_GENI_CONSOLE=y
+CONFIG_SPI_QCOM_GENI=m
+CONFIG_PINCTRL_SM7250=y
+CONFIG_DRM_MSM=y
+CONFIG_FRAMEBUFFER_CONSOLE=y
+CONFIG_USB_DWC3=y
+CONFIG_USB_DWC3_QCOM=y
+CONFIG_USB_CONFIGFS=y
+CONFIG_USB_CONFIGFS_ACM=y
+CONFIG_QCOM_CLK_RPMH=y
+CONFIG_SM_GCC_7250=y
+CONFIG_SM_GPUCC_7250=y
+CONFIG_ARM_SMMU=y
+CONFIG_QCOM_RPMHPD=y
+CONFIG_PHY_QCOM_QMP=y
+CONFIG_PHY_QCOM_USB_SNPS_FEMTO_V2=y
+CONFIG_FONT_8x16=y
+== [4/8] build Image + dtb (this is the long step) ==
+========== KERNEL BUILD: ERRORS SUMMARIES ==========
+========== KERNEL BUILD: TAIL 60 ==========
+  AR      drivers/iio/trigger/built-in.a
+  CC      drivers/iio/industrialio-core.o
+  CC      drivers/perf/arm_pmu_platform.o
+  CC      drivers/iio/industrialio-event.o
+  AR      drivers/perf/hisilicon/built-in.a
+  CC      drivers/nvmem/core.o
+  CC      drivers/perf/arm_pmu_acpi.o
+  CC      drivers/fpga/fpga-mgr.o
+  CC      drivers/iio/inkern.o
+  CC      drivers/nvmem/bcm-ocotp.o
+  CC      drivers/perf/qcom_l2_pmu.o
+  AR      drivers/fpga/built-in.a
+  CC      drivers/iio/industrialio-buffer.o
+  CC      drivers/tee/optee/core.o
+  CC      drivers/nvmem/imx-ocotp.o
+  CC      drivers/perf/qcom_l3_pmu.o
+  CC      drivers/tee/optee/call.o
+  CC      drivers/nvmem/imx-ocotp-scu.o
+  CC      drivers/iio/industrialio-trigger.o
+  CC      drivers/tee/optee/rpc.o
+  CC      drivers/nvmem/qfprom.o
+  AR      drivers/perf/built-in.a
+  CC      drivers/tee/tee_core.o
+  AR      drivers/iio/built-in.a
+  CC      drivers/tee/optee/supp.o
+  CC      drivers/tee/tee_shm.o
+  CC      drivers/nvmem/rockchip-efuse.o
+  CC      drivers/tee/optee/shm_pool.o
+  CC      drivers/mux/core.o
+  CC      drivers/tee/optee/device.o
+  CC      drivers/nvmem/sunxi_sid.o
+  AR      drivers/interconnect/qcom/built-in.a
+  CC      drivers/interconnect/core.o
+  CC      drivers/mux/mmio.o
+  AR      drivers/tee/optee/built-in.a
+  CC      drivers/tee/tee_shm_pool.o
+  CC      drivers/nvmem/uniphier-efuse.o
+  AR      drivers/mux/built-in.a
+  CC      drivers/interconnect/bulk.o
+  AR      drivers/tee/built-in.a
+  AR      drivers/nvmem/built-in.a
+  AR      drivers/interconnect/built-in.a
+  AR      drivers/built-in.a
+  GEN     .version
+  CHK     include/generated/compile.h
+  LD      vmlinux.o
+  MODPOST vmlinux.symvers
+  MODINFO modules.builtin.modinfo
+  GEN     modules.builtin
+  LD      .tmp_vmlinux.kallsyms1
+  KSYMS   .tmp_vmlinux.kallsyms1.S
+  AS      .tmp_vmlinux.kallsyms1.o
+  LD      .tmp_vmlinux.kallsyms2
+  KSYMS   .tmp_vmlinux.kallsyms2.S
+  AS      .tmp_vmlinux.kallsyms2.o
+  LD      vmlinux
+  SORTTAB vmlinux
+  SYSMAP  System.map
+  OBJCOPY arch/arm64/boot/Image
+make[1]: Leaving directory '/home/runner/work/-k7-kernel-/-k7-kernel-/kout'
+========== ARTIFACT PROBE ==========
+-rw-r--r-- 1 runner runner 34224640 Jan  2 08:43 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner    21507 Jan  2 08:31 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r-- 1 runner runner    21523 Jan  2 08:31 /home/runner/work/-k7-kernel-/-k7-kernel-/kout/arch/arm64/boot/dts/qcom/sm7250-oppo-pclm50.dtb
+Local storage:
+  Cache size (GB): 0.0 / 2.0 ( 0.00%)
+== [5/8] fbkbd (aarch64 static) ==
+-rwxr-xr-x 1 runner runner 598056 Jan  2 08:43 fbkbd
+== [6/8] initramfs ==
+(1/7) Upgrading busybox (1.38.0-r9 -> 1.38.0-r13)
+(2/7) Upgrading busybox-binsh (1.38.0-r9 -> 1.38.0-r13)
+(3/7) Upgrading ssl_client (1.38.0-r9 -> 1.38.0-r13)
+(4/7) Installing busybox-extras (1.38.0-r13)
+(5/7) Installing skalibs-libs (2.16.0.0-r0)
+(6/7) Installing utmps-libs (0.1.3.4-r1)
+(7/7) Installing dropbear (2026.95-r0)
+OK: 9410 KiB in 20 packages
+SSH: dropbear installed
+DHCP: busybox-extras installed
+--- packed firmware ---
+total 220
+-rw-r--r-- 1 runner runner    148 Jan  2 08:43 a620_zap.b00
+-rw-r--r-- 1 runner runner   6712 Jan  2 08:43 a620_zap.b01
+-rw-r--r-- 1 runner runner   1676 Jan  2 08:43 a620_zap.b02
+-rw-r--r-- 1 runner runner   6860 Jan  2 08:43 a620_zap.mdt
+-rw-r--r-- 1 runner runner  41548 Jan  2 08:43 a650_gmu.bin
+-rw-r--r-- 1 runner runner  31632 Jan  2 08:43 a650_sqe.fw
+-rw-r--r-- 1 runner runner 139264 Jan  2 08:43 nt36672c.bin
+-rw-r--r-- 1 runner runner 4943834 Jan  2 08:43 initramfs.cpio.gz
+== [7/8] boot.img ==
+-rw-r--r-- 1 runner runner 39198720 Jan  2 08:43 boot.img
+-rw-r--r-- 1 runner runner 39198720 Jan  2 08:43 boot-gpu.img
+== [7b/8] AVB hash footer (boot-avb.img / boot-gpu-avb.img) ==
+-rw-r--r-- 1 runner runner 100663296 Jan  2 08:43 boot-avb.img
+boot-avb.img AVBf_magic= b'AVBf' size= 100663296 osv= 0x18000179
+-rw-r--r-- 1 runner runner 100663296 Jan  2 08:43 boot-gpu-avb.img
+boot-gpu-avb.img AVBf_magic= b'AVBf' size= 100663296 osv= 0x18000179
+== [8/8] collect artifacts ==
+total 198924
+drwxr-xr-x  2 runner runner      4096 Jan  2 08:43 .
+drwxr-xr-x 17 runner runner      4096 Jan  2 08:43 ..
+-rw-r--r--  1 runner runner  34224640 Jan  2 08:43 Image
+-rw-r--r--  1 runner runner   6834013 Jan  2 08:43 System.map
+-rw-r--r--  1 runner runner 100663296 Jan  2 08:43 boot-avb.img
+-rw-r--r--  1 runner runner 100663296 Jan  2 08:43 boot-gpu-avb.img
+-rw-r--r--  1 runner runner  39198720 Jan  2 08:43 boot-gpu.img
+-rw-r--r--  1 runner runner  39198720 Jan  2 08:43 boot.img
+-rw-r--r--  1 runner runner     10440 Jan  2 08:43 build-summary.log
+-rw-r--r--  1 runner runner    184580 Jan  2 08:43 build.log
+-rw-r--r--  1 runner runner    236999 Jan  2 08:43 config.txt
+-rwxr-xr-x  1 runner runner    598056 Jan  2 08:43 fbkbd
+-rw-r--r--  1 runner runner   4943834 Jan  2 08:43 initramfs.cpio.gz
+-rw-r--r--  1 runner runner     21507 Jan  2 08:43 sm7250-oppo-pclm50-gpu.dtb
+-rw-r--r--  1 runner runner     21523 Jan  2 08:43 sm7250-oppo-pclm50.dtb
+RESULT: OK (Image + sm7250-oppo-pclm50.dtb + boot.img + boot-gpu=sm7250-oppo-pclm50-gpu.dtb)
