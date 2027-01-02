@@ -1892,6 +1892,7 @@ config DRM_PANEL_SAMSUNG_S6D16D0
     k7_r131_gpufix(root)
     k7_r132_gpufix(root)
     k7_r133_gpufix(root)
+    k7_r134_gpufix(root)
 
     print("OK: SM7250 5.10 patches applied to", root)
 
@@ -2472,6 +2473,46 @@ def k7_r133_gpufix(root):
          "\tif (!(adreno_is_a620(adreno_gpu) && (k7gpu_ops & 128)) &&\n"
          "\t    ((!state && !val) || (state && (val == clock_cntl_on))))\n"
          "\t\treturn;\n")
+
+def k7_r134_gpufix(root):
+    # K7 r134: align vendor order - OOB GPU_SET first, then H2F_MSG_START.
+    hfi = "drivers/gpu/drm/msm/adreno/a6xx_hfi.c"
+    gpu = "drivers/gpu/drm/msm/adreno/a6xx_gpu.c"
+    hdr = "drivers/gpu/drm/msm/adreno/a6xx_gmu.h"
+
+    edit(root, hfi,
+         "static int a6xx_hfi_send_start(struct a6xx_gmu *gmu)\n",
+         "int a6xx_hfi_send_start(struct a6xx_gmu *gmu)\n")
+
+    edit(root, hfi,
+         "\t/*\n"
+         "\t * Downstream driver sends this in its \"a6xx_hw_init\" equivalent,\n"
+         "\t * but seems to be no harm in sending it here\n"
+         "\t */\n"
+         "\tret = a6xx_hfi_send_start(gmu);\n"
+         "\tif (ret)\n"
+         "\t\treturn ret;\n",
+         "\t/* K7 r134: defer H2F_MSG_START to a6xx_hw_init after GPU_SET OOB */\n")
+
+    edit(root, hdr,
+         "int a6xx_hfi_start(struct a6xx_gmu *gmu, int boot_state);\n",
+         "int a6xx_hfi_start(struct a6xx_gmu *gmu, int boot_state);\n"
+         "int a6xx_hfi_send_start(struct a6xx_gmu *gmu);\n")
+
+    edit(root, gpu,
+         "\t/* Make sure the GMU keeps the GPU on while we set it up */\n"
+         "\ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);\n",
+         "\t/* Make sure the GMU keeps the GPU on while we set it up */\n"
+         "\ta6xx_gmu_set_oob(&a6xx_gpu->gmu, GMU_OOB_GPU_SET);\n"
+         "\t{\n"
+         "\t\tint k7r134_ret;\n"
+         "\t\tu32 k7r134_gx;\n"
+         "\t\tk7r134_gx = gmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS);\n"
+         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_oob gx=%08x\\n\", k7r134_gx);\n"
+         "\t\tk7r134_ret = a6xx_hfi_send_start(&a6xx_gpu->gmu);\n"
+         "\t\tk7r134_gx = gmu_read(&a6xx_gpu->gmu, REG_A6XX_GMU_SPTPRAC_PWR_CLK_STATUS);\n"
+         "\t\tdev_err(&gpu->pdev->dev, \"K7GPU: r134 post_start ret=%d gx=%08x\\n\", k7r134_ret, k7r134_gx);\n"
+         "\t}\n")
 
 if __name__ == "__main__":
     main()
